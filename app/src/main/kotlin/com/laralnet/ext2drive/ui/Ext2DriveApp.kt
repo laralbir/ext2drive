@@ -1,5 +1,7 @@
 package com.laralnet.ext2drive.ui
 
+import android.app.Activity
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -42,9 +44,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.laralnet.ext2drive.domain.ByteFormatter
 import com.laralnet.ext2drive.domain.model.AppUpdateState
+import com.laralnet.ext2drive.domain.model.BackupState
 import com.laralnet.ext2drive.ui.screens.AboutScreen
 import com.laralnet.ext2drive.ui.screens.BackupScreen
 import com.laralnet.ext2drive.ui.screens.CameraRulesScreen
@@ -73,6 +77,39 @@ fun Ext2DriveApp(
     }
 
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val backPolicy = remember { BackNavigationPolicy() }
+
+    LaunchedEffect(uiState.currentDestination) {
+        backPolicy.resetExitPrompt()
+    }
+
+    BackHandler(enabled = !showSplash) {
+        val isBackupRunning = uiState.backupState is BackupState.Scanning ||
+            uiState.backupState is BackupState.Uploading ||
+            uiState.backupState is BackupState.AwaitingConflictResolution ||
+            uiState.backupState is BackupState.AwaitingUnknownOrigin
+
+        when (
+            val action = backPolicy.onBackPressed(
+                destination = uiState.currentDestination,
+                explorerCurrentFolder = uiState.explorerCurrentFolder,
+                showUpdateDialog = showUpdateDialog,
+                isBackupRunning = isBackupRunning,
+            )
+        ) {
+            BackAction.CloseUpdateDialog -> showUpdateDialog = false
+            BackAction.NavigateExplorerUp -> viewModel.navigateExplorerUp()
+            is BackAction.NavigateTo -> viewModel.navigateTo(action.destination)
+            is BackAction.WarnDoublePressToExit -> {
+                scope.launch {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    snackbarHostState.showSnackbar(action.message)
+                }
+            }
+            BackAction.ExitApp -> (context as? Activity)?.finish()
+        }
+    }
 
     Ext2DriveTheme(
         themeMode = uiState.settings.themeMode,
