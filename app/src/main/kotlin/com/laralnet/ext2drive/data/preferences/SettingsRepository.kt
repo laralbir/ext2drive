@@ -1,0 +1,140 @@
+package com.laralnet.ext2drive.data.preferences
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.laralnet.ext2drive.domain.model.BackupMode
+import com.laralnet.ext2drive.domain.model.DriveAccount
+import com.laralnet.ext2drive.domain.model.NetworkPolicy
+import com.laralnet.ext2drive.ui.theme.FontScaleOption
+import com.laralnet.ext2drive.ui.theme.ThemeMode
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "ext2drive_settings")
+
+data class UserSettings(
+    val driveAccount: DriveAccount? = DriveAccount(
+        email = "demo@ext2drive.laralnet.com",
+        displayName = "Cuenta Demo (Google Drive)",
+        isDemo = true,
+    ),
+    val rootDriveFolderId: String = "demo_root_backups",
+    val rootDriveFolderName: String = "Ext2Drive Backups",
+    val networkPolicy: NetworkPolicy = NetworkPolicy.WIFI_ONLY,
+    val backupMode: BackupMode = BackupMode.MANUAL,
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val fontScale: FontScaleOption = FontScaleOption.NORMAL,
+    val demoModeEnabled: Boolean = true,
+    val savedSafTreeUris: Set<String> = emptySet(),
+)
+
+class SettingsRepository(private val context: Context) {
+
+    private object Keys {
+        val ACCOUNT_EMAIL = stringPreferencesKey("account_email")
+        val ACCOUNT_NAME = stringPreferencesKey("account_name")
+        val ACCOUNT_IS_DEMO = booleanPreferencesKey("account_is_demo")
+        val ROOT_FOLDER_ID = stringPreferencesKey("root_folder_id")
+        val ROOT_FOLDER_NAME = stringPreferencesKey("root_folder_name")
+        val NETWORK_POLICY = stringPreferencesKey("network_policy")
+        val BACKUP_MODE = stringPreferencesKey("backup_mode")
+        val THEME_MODE = stringPreferencesKey("theme_mode")
+        val FONT_SCALE = stringPreferencesKey("font_scale")
+        val DEMO_MODE = booleanPreferencesKey("demo_mode")
+        val SAF_TREE_URIS = stringSetPreferencesKey("saf_tree_uris")
+    }
+
+    val settings: Flow<UserSettings> = context.dataStore.data.map { prefs ->
+        val email = prefs[Keys.ACCOUNT_EMAIL]
+        val isDemo = prefs[Keys.DEMO_MODE] ?: true
+        val account = when {
+            !email.isNullOrBlank() -> DriveAccount(
+                email = email,
+                displayName = prefs[Keys.ACCOUNT_NAME] ?: email,
+                isDemo = prefs[Keys.ACCOUNT_IS_DEMO] ?: isDemo,
+            )
+            isDemo -> DriveAccount(
+                email = "demo@ext2drive.laralnet.com",
+                displayName = "Cuenta Demo (Google Drive)",
+                isDemo = true,
+            )
+            else -> null
+        }
+
+        UserSettings(
+            driveAccount = account,
+            rootDriveFolderId = prefs[Keys.ROOT_FOLDER_ID] ?: "demo_root_backups",
+            rootDriveFolderName = prefs[Keys.ROOT_FOLDER_NAME] ?: "Ext2Drive Backups",
+            networkPolicy = prefs[Keys.NETWORK_POLICY]?.let { runCatching { NetworkPolicy.valueOf(it) }.getOrNull() }
+                ?: NetworkPolicy.WIFI_ONLY,
+            backupMode = prefs[Keys.BACKUP_MODE]?.let { runCatching { BackupMode.valueOf(it) }.getOrNull() }
+                ?: BackupMode.MANUAL,
+            themeMode = prefs[Keys.THEME_MODE]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() }
+                ?: ThemeMode.SYSTEM,
+            fontScale = prefs[Keys.FONT_SCALE]?.let { runCatching { FontScaleOption.valueOf(it) }.getOrNull() }
+                ?: FontScaleOption.NORMAL,
+            demoModeEnabled = isDemo,
+            savedSafTreeUris = prefs[Keys.SAF_TREE_URIS] ?: emptySet(),
+        )
+    }
+
+    suspend fun updateDriveAccount(account: DriveAccount?) {
+        context.dataStore.edit { prefs ->
+            if (account == null) {
+                prefs.remove(Keys.ACCOUNT_EMAIL)
+                prefs.remove(Keys.ACCOUNT_NAME)
+                prefs[Keys.ACCOUNT_IS_DEMO] = false
+            } else {
+                prefs[Keys.ACCOUNT_EMAIL] = account.email
+                prefs[Keys.ACCOUNT_NAME] = account.displayName
+                prefs[Keys.ACCOUNT_IS_DEMO] = account.isDemo
+            }
+        }
+    }
+
+    suspend fun updateRootFolder(folderId: String, folderName: String) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.ROOT_FOLDER_ID] = folderId
+            prefs[Keys.ROOT_FOLDER_NAME] = folderName
+        }
+    }
+
+    suspend fun updateNetworkPolicy(policy: NetworkPolicy) {
+        context.dataStore.edit { it[Keys.NETWORK_POLICY] = policy.name }
+    }
+
+    suspend fun updateBackupMode(mode: BackupMode) {
+        context.dataStore.edit { it[Keys.BACKUP_MODE] = mode.name }
+    }
+
+    suspend fun updateThemeMode(mode: ThemeMode) {
+        context.dataStore.edit { it[Keys.THEME_MODE] = mode.name }
+    }
+
+    suspend fun updateFontScale(scale: FontScaleOption) {
+        context.dataStore.edit { it[Keys.FONT_SCALE] = scale.name }
+    }
+
+    suspend fun updateDemoMode(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.DEMO_MODE] = enabled
+            if (enabled && prefs[Keys.ACCOUNT_EMAIL].isNullOrBlank()) {
+                prefs[Keys.ROOT_FOLDER_ID] = "demo_root_backups"
+                prefs[Keys.ROOT_FOLDER_NAME] = "Ext2Drive Backups"
+            }
+        }
+    }
+
+    suspend fun addSafTreeUri(uriString: String) {
+        context.dataStore.edit { prefs ->
+            val current = prefs[Keys.SAF_TREE_URIS] ?: emptySet()
+            prefs[Keys.SAF_TREE_URIS] = current + uriString
+        }
+    }
+}
