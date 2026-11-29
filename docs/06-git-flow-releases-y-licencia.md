@@ -52,7 +52,31 @@ Para habilitar la autenticación real de Google Drive en tu proyecto propio de G
 2. Configura la pantalla de consentimiento OAuth con el dominio `ext2drive.laralnet.com` y el scope `https://www.googleapis.com/auth/drive.file`.
 3. Crea un **ID de cliente OAuth 2.0 para Android** con:
    - **Nombre del paquete:** `com.laralnet.ext2drive`
-   - **Huella SHA-1 del certificado de firma:** obtenida con `keytool -list -v -keystore ~/.ext2drive/keystore/ext2drive-release.jks` (actualizada automáticamente tras generar el keystore de release en la Fase 6).
+   - **Huella SHA-1 del certificado de firma (release):** `A9:A9:1E:45:F9:98:F8:DF:B8:50:06:D5:2E:BC:2B:83:E5:A8:9A:D9`
+   - **Huella SHA-256:** `14:3F:90:60:AB:0E:73:EB:B6:BB:04:98:AE:DB:FA:EE:70:FF:D0:3F:09:18:3F:CE:1A:CC:1A:EB:6E:20:5E:D5`
+
+---
+
+## 📲 Despliegue rápido en dispositivos por USB o Wi-Fi
+
+El proyecto incluye el script [`scripts/deploy-device.sh`](../scripts/deploy-device.sh) para compilar e instalar la app en dispositivos Android reales o emuladores mediante ADB:
+
+```bash
+# Por cable USB (compila debug, instala y abre la app)
+./scripts/deploy-device.sh --usb
+
+# Instalar APK release firmado por USB
+./scripts/deploy-device.sh --variant release --usb
+
+# Pasar de USB a Wi-Fi automáticamente (adb tcpip 5555)
+./scripts/deploy-device.sh --usb-to-wifi
+
+# Conectar directamente por Wi-Fi
+./scripts/deploy-device.sh --wifi 192.168.1.45:5555
+
+# Emparejamiento inalámbrico Android 11+ (código de 6 dígitos)
+./scripts/deploy-device.sh --pair 192.168.1.45:37123 --code 482910 --wifi 192.168.1.45:41205
+```
 
 ---
 
