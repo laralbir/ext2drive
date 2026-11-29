@@ -25,6 +25,7 @@
 
 - 🛠️ **Documentación técnica y de producto (SDD, arquitectura, TDD, Git Flow)**: [`/docs`](docs/README.md)
 - 📖 **Guías de usuario en HTML (sin tecnicismos, con capturas y descargo de responsabilidad)**: [`/guides`](guides/index.html)
+- 📲 **Despliegue por USB o Wi-Fi**: Usa `./scripts/deploy-device.sh --usb` o `./scripts/deploy-device.sh --wifi <IP:PUERTO>` (ver `--help` para emparejamiento inalámbrico Android 11+ y modo `--usb-to-wifi`).
 
 ---
 

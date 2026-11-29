@@ -373,6 +373,8 @@ fun CameraBrandBadge(
             text = displayLabel,
             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
             color = fg,
+            maxLines = 1,
+            softWrap = false,
         )
     }
 }
