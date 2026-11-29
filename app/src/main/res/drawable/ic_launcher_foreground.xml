@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Tarjeta SD estilizada con esquina biselada -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M34,27 L58,27 L70,39 L70,74 C70,77.87 66.87,81 63,81 L34,81 C30.13,81 27,77.87 27,74 L27,34 C27,30.13 30.13,27 34,27 Z" />
+    <!-- Pines dorados/azules en la tarjeta SD -->
+    <path
+        android:fillColor="#CBD5E1"
+        android:pathData="M34,33 h5 v7 h-5 z M42,33 h5 v7 h-5 z M50,33 h5 v7 h-5 z" />
+    <!-- Nube integrada suave en la parte inferior derecha -->
+    <path
+        android:fillColor="#16A39A"
+        android:pathData="M56,51 C61.2,51 65.5,54.8 66.2,59.8 C70.5,60.3 73.8,64.0 73.8,68.4 C73.8,73.1 70.0,77.0 65.2,77.0 L45.5,77.0 C40.8,77.0 37.0,73.2 37.0,68.5 C37.0,64.2 40.2,60.6 44.4,60.1 C45.8,54.8 50.5,51 56,51 Z" />
+    <!-- Flecha ascendente de backup -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M55.4,57.5 L62.0,64.2 L58.4,64.2 L58.4,71.5 L52.4,71.5 L52.4,64.2 L48.8,64.2 Z" />
+</vector>
