@@ -17,11 +17,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -35,8 +38,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import com.laralnet.ext2drive.BuildConfig
+import com.laralnet.ext2drive.domain.model.AppUpdateState
 import com.laralnet.ext2drive.ui.Ext2DriveUiState
 import com.laralnet.ext2drive.ui.theme.LocalSoftPalette
 import com.laralnet.ext2drive.ui.theme.SoftCard
@@ -47,8 +53,11 @@ import com.laralnet.ext2drive.ui.theme.StatusPill
 fun AboutScreen(
     uiState: Ext2DriveUiState,
     onBack: () -> Unit,
+    onCheckForUpdates: () -> Unit,
+    onOpenUpdateDialog: () -> Unit,
 ) {
     val palette = LocalSoftPalette.current
+    val uriHandler = LocalUriHandler.current
     var query by remember { mutableStateOf("") }
 
     val filteredLibs = uiState.libraries.filter { lib ->
@@ -119,7 +128,7 @@ fun AboutScreen(
                                 color = palette.textSecondary,
                             )
                             Text(
-                                text = BuildConfig.APP_DOMAIN,
+                                text = "Paquete: ${BuildConfig.APPLICATION_ID}",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = palette.primary,
                             )
@@ -144,6 +153,42 @@ fun AboutScreen(
                         style = MaterialTheme.typography.labelSmall,
                         color = palette.textSecondary,
                     )
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedButton(
+                        onClick = { uriHandler.openUri(BuildConfig.USER_GUIDE_URL) },
+                        shape = RoundedCornerShape(SoftRadius.Pill),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(Icons.AutoMirrored.Rounded.MenuBook, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Abrir guía de usuario online")
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = {
+                            if (uiState.appUpdateState is AppUpdateState.UpdateAvailable ||
+                                uiState.appUpdateState is AppUpdateState.Downloading ||
+                                uiState.appUpdateState is AppUpdateState.ReadyToInstall
+                            ) {
+                                onOpenUpdateDialog()
+                            } else {
+                                onCheckForUpdates()
+                            }
+                        },
+                        shape = RoundedCornerShape(SoftRadius.Pill),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(Icons.Rounded.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = when (uiState.appUpdateState) {
+                                AppUpdateState.Checking -> "Buscando actualizaciones..."
+                                is AppUpdateState.UpdateAvailable -> "Actualizar a v${uiState.appUpdateState.release.versionName}"
+                                is AppUpdateState.ReadyToInstall -> "Instalar actualización"
+                                else -> "Buscar actualizaciones en GitHub"
+                            },
+                        )
+                    }
                 }
             }
 

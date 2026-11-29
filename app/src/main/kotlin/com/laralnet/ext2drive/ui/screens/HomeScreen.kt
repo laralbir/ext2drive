@@ -54,6 +54,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.laralnet.ext2drive.data.storage.DemoCardProfile
 import com.laralnet.ext2drive.domain.ByteFormatter
+import com.laralnet.ext2drive.domain.model.AppUpdateState
 import com.laralnet.ext2drive.domain.model.BackupState
 import com.laralnet.ext2drive.domain.model.CameraDetectionResult
 import com.laralnet.ext2drive.domain.model.FileCategory
@@ -83,6 +84,7 @@ fun HomeScreen(
     onSimulateModifiedFile: () -> Unit,
     onSimulateDisconnect: () -> Unit,
     onReconnectDemo: () -> Unit,
+    onOpenUpdateDialog: () -> Unit,
 ) {
     val palette = LocalSoftPalette.current
     var showSourceSheet by remember { mutableStateOf(false) }
@@ -129,6 +131,50 @@ fun HomeScreen(
                     }
                 }
             }
+        }
+
+        // Live update available / downloading banner
+        when (val upd = uiState.appUpdateState) {
+            is AppUpdateState.UpdateAvailable,
+            is AppUpdateState.Downloading,
+            is AppUpdateState.ReadyToInstall -> {
+                item {
+                    SoftCard(
+                        onClick = onOpenUpdateDialog,
+                        containerColor = palette.tealContainer,
+                        borderColor = palette.teal.copy(alpha = 0.45f),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = when (upd) {
+                                        is AppUpdateState.UpdateAvailable -> "Nueva versión disponible: v${upd.release.versionName}"
+                                        is AppUpdateState.Downloading -> "Descargando actualización (${(upd.fraction * 100).toInt()}%)..."
+                                        is AppUpdateState.ReadyToInstall -> "Actualización lista para instalar (v${upd.release.versionName})"
+                                    },
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = palette.textPrimary,
+                                )
+                                Text(
+                                    text = "Pulsa para ver novedades e instalar desde GitHub",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = palette.textSecondary,
+                                )
+                            }
+                            Text(
+                                text = "Actualizar →",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = palette.teal,
+                            )
+                        }
+                    }
+                }
+            }
+            else -> Unit
         }
 
         // Live active backup banner

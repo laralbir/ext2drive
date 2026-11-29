@@ -114,7 +114,11 @@ erDiagram
 - Política de red (`WIFI_ONLY` / `WIFI_AND_CELLULAR`)
 - Modo de respaldo (`MANUAL` / `AUTOMATIC`)
 - Apariencia (`LIGHT` / `DARK` / `SYSTEM`) y escala tipográfica (`0.85x`, `1.0x`, `1.15x`, `1.30x`)
+- Actualizador GitHub (`autoCheckUpdates`, `updateCheckFrequency`, `autoDownloadOnWifi`, `lastUpdateCheckMillis`)
 - Modo demostración (`demoModeEnabled`) para probar tarjetas SD simuladas en cualquier dispositivo o emulador.
+
+### Actualizador automático de versiones (GitHub Releases + `FileProvider`)
+`GitHubReleaseUpdateClient` consulta `GET /repos/laralbir/ext2drive/releases/latest`, compara etiquetas semánticas mediante `SemVerComparator`, descarga atómicamente el asset `.apk` firmado en `cacheDir/updates/` y `ApkInstaller` solicita al sistema Android su instalación segura verificando `REQUEST_INSTALL_PACKAGES`.
 
 ---
 

@@ -5,12 +5,16 @@ import android.content.Intent
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.laralnet.ext2drive.BuildConfig
 import com.laralnet.ext2drive.Ext2DriveApplication
 import com.laralnet.ext2drive.data.ThirdPartyLibrariesCatalog
 import com.laralnet.ext2drive.data.drive.AuthRequestOutcome
 import com.laralnet.ext2drive.data.preferences.UserSettings
 import com.laralnet.ext2drive.data.storage.DemoCardProfile
+import com.laralnet.ext2drive.data.update.ApkInstallLaunchResult
+import com.laralnet.ext2drive.data.update.UpdateCheckOutcome
 import com.laralnet.ext2drive.domain.ByteFormatter
+import com.laralnet.ext2drive.domain.model.AppUpdateState
 import com.laralnet.ext2drive.domain.model.BackupMode
 import com.laralnet.ext2drive.domain.model.BackupState
 import com.laralnet.ext2drive.domain.model.CameraDetectionResult
@@ -23,8 +27,10 @@ import com.laralnet.ext2drive.domain.model.ExternalStorageDevice
 import com.laralnet.ext2drive.domain.model.FileCategory
 import com.laralnet.ext2drive.domain.model.LogLevel
 import com.laralnet.ext2drive.domain.model.NetworkPolicy
+import com.laralnet.ext2drive.domain.model.ReleaseUpdateInfo
 import com.laralnet.ext2drive.domain.model.StorageFileItem
 import com.laralnet.ext2drive.domain.model.ThirdPartyLibrary
+import com.laralnet.ext2drive.domain.model.UpdateCheckFrequency
 import com.laralnet.ext2drive.service.BackupForegroundService
 import com.laralnet.ext2drive.service.BackupLaunchPayload
 import com.laralnet.ext2drive.ui.theme.FontScaleOption
@@ -37,6 +43,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.io.File
 import java.util.UUID
 
 enum class AppDestination(val label: String) {
@@ -57,6 +64,7 @@ enum class FileSyncBadge {
 
 sealed interface UiOneShotEvent {
     data class LaunchAuthIntent(val intentSender: android.content.IntentSender) : UiOneShotEvent
+    data class LaunchSystemIntent(val intent: Intent) : UiOneShotEvent
     data class ShowMessage(val message: String) : UiOneShotEvent
 }
 
@@ -82,6 +90,7 @@ data class Ext2DriveUiState(
     val isLoadingDriveFolders: Boolean = false,
     val activeDemoProfile: DemoCardProfile? = DemoCardProfile.NIKON_Z50II,
     val libraries: List<ThirdPartyLibrary> = ThirdPartyLibrariesCatalog.all,
+    val appUpdateState: AppUpdateState = AppUpdateState.Idle,
 ) {
     val totalScannedFilesCount: Int get() = scannedItems.count { !it.isDirectory }
     val totalScannedFilesBytes: Long get() = scannedItems.filterNot { it.isDirectory }.sumOf { it.sizeBytes }
@@ -116,11 +125,17 @@ class Ext2DriveViewModel(application: Application) : AndroidViewModel(applicatio
     private val _events = MutableSharedFlow<UiOneShotEvent>(extraBufferCapacity = 8)
     val events: SharedFlow<UiOneShotEvent> = _events.asSharedFlow()
 
+    private var didAutoCheckUpdatesThisSession = false
+
     init {
         viewModelScope.launch {
             container.settingsRepository.settings.collect { settings ->
                 _uiState.update { it.copy(settings = settings) }
                 refreshDevicesAndScan()
+                if (!didAutoCheckUpdatesThisSession) {
+                    didAutoCheckUpdatesThisSession = true
+                    maybeAutoCheckForUpdates(settings)
+                }
             }
         }
         viewModelScope.launch {
@@ -493,6 +508,123 @@ class Ext2DriveViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun updateFontScale(scale: FontScaleOption) {
         viewModelScope.launch { container.settingsRepository.updateFontScale(scale) }
+    }
+
+    fun updateAutoCheckUpdates(enabled: Boolean) {
+        viewModelScope.launch { container.settingsRepository.updateAutoCheckUpdates(enabled) }
+    }
+
+    fun updateCheckFrequency(frequency: UpdateCheckFrequency) {
+        viewModelScope.launch { container.settingsRepository.updateCheckFrequency(frequency) }
+    }
+
+    fun updateAutoDownloadOnWifi(enabled: Boolean) {
+        viewModelScope.launch { container.settingsRepository.updateAutoDownloadOnWifi(enabled) }
+    }
+
+    private fun maybeAutoCheckForUpdates(settings: UserSettings) {
+        if (!settings.autoCheckUpdates || settings.updateCheckFrequency == UpdateCheckFrequency.MANUAL) return
+        val elapsed = System.currentTimeMillis() - settings.lastUpdateCheckMillis
+        if (elapsed >= settings.updateCheckFrequency.intervalMillis) {
+            checkForUpdates(manual = false)
+        }
+    }
+
+    fun checkForUpdates(manual: Boolean = true) {
+        if (_uiState.value.appUpdateState is AppUpdateState.Checking ||
+            _uiState.value.appUpdateState is AppUpdateState.Downloading
+        ) return
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(appUpdateState = AppUpdateState.Checking) }
+            val outcome = container.updateClient.checkLatestRelease(BuildConfig.VERSION_NAME)
+            container.settingsRepository.updateLastCheckTimestamp(System.currentTimeMillis())
+
+            when (outcome) {
+                is UpdateCheckOutcome.UpToDate -> {
+                    _uiState.update {
+                        if (manual) AppUpdateState.UpToDate(outcome.currentVersion).let { s ->
+                            it.copy(appUpdateState = s)
+                        } else {
+                            it.copy(appUpdateState = AppUpdateState.Idle)
+                        }
+                    }
+                    if (manual) {
+                        _events.tryEmit(UiOneShotEvent.ShowMessage("Ya tienes la última versión (v${outcome.currentVersion})."))
+                    }
+                }
+                is UpdateCheckOutcome.UpdateAvailable -> {
+                    val release = outcome.release
+                    _uiState.update { it.copy(appUpdateState = AppUpdateState.UpdateAvailable(release)) }
+                    appendInfoLog("Actualizador", "Nueva versión disponible: ${release.tagName}", release.apkFileName)
+                    val settings = _uiState.value.settings
+                    val wifiOk = container.networkMonitor.isNetworkAllowed(NetworkPolicy.WIFI_ONLY)
+                    if (settings.autoDownloadOnWifi && wifiOk) {
+                        downloadAvailableUpdate(release)
+                    }
+                }
+                is UpdateCheckOutcome.Error -> {
+                    _uiState.update {
+                        if (manual) it.copy(appUpdateState = AppUpdateState.Error(outcome.message))
+                        else it.copy(appUpdateState = AppUpdateState.Idle)
+                    }
+                    if (manual) {
+                        _events.tryEmit(UiOneShotEvent.ShowMessage(outcome.message))
+                    }
+                }
+            }
+        }
+    }
+
+    fun downloadAvailableUpdate(releaseOverride: ReleaseUpdateInfo? = null) {
+        val release = releaseOverride
+            ?: (_uiState.value.appUpdateState as? AppUpdateState.UpdateAvailable)?.release
+            ?: return
+
+        viewModelScope.launch {
+            try {
+                _uiState.update {
+                    it.copy(appUpdateState = AppUpdateState.Downloading(release, 0L, release.apkSizeBytes))
+                }
+                val file = container.updateClient.downloadApk(release) { sent, total ->
+                    _uiState.update {
+                        it.copy(appUpdateState = AppUpdateState.Downloading(release, sent, total))
+                    }
+                }
+                appendInfoLog("Actualizador", "APK descargada: ${release.tagName}", file.absolutePath)
+                _uiState.update {
+                    it.copy(appUpdateState = AppUpdateState.ReadyToInstall(release, file.absolutePath))
+                }
+            } catch (t: Throwable) {
+                val msg = t.localizedMessage ?: "No se pudo descargar la actualización desde GitHub."
+                appendWarningLog("Actualizador", "Error descargando APK", msg)
+                _uiState.update { it.copy(appUpdateState = AppUpdateState.Error(msg)) }
+            }
+        }
+    }
+
+    fun installDownloadedUpdate() {
+        val state = _uiState.value.appUpdateState as? AppUpdateState.ReadyToInstall ?: return
+        when (val res = container.apkInstaller.launchInstall(File(state.apkAbsolutePath))) {
+            ApkInstallLaunchResult.LaunchedInstaller -> {
+                viewModelScope.launch {
+                    appendInfoLog("Actualizador", "Instalador lanzado", state.release.apkFileName)
+                }
+            }
+            is ApkInstallLaunchResult.NeedsUnknownSourcesPermission -> {
+                _events.tryEmit(
+                    UiOneShotEvent.ShowMessage("Concede permiso para instalar aplicaciones de Ext2Drive y vuelve a pulsar Instalar."),
+                )
+                _events.tryEmit(UiOneShotEvent.LaunchSystemIntent(res.settingsIntent))
+            }
+            is ApkInstallLaunchResult.Failed -> {
+                _events.tryEmit(UiOneShotEvent.ShowMessage(res.message))
+            }
+        }
+    }
+
+    fun dismissUpdateBanner() {
+        _uiState.update { it.copy(appUpdateState = AppUpdateState.Idle) }
     }
 
     fun clearUploadedHistory() {

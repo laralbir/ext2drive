@@ -61,6 +61,9 @@ class MainActivity : ComponentActivity() {
                                 IntentSenderRequest.Builder(event.intentSender).build(),
                             )
                         }
+                        is UiOneShotEvent.LaunchSystemIntent -> {
+                            startActivity(event.intent)
+                        }
                         is UiOneShotEvent.ShowMessage -> {
                             snackbarHostState.showSnackbar(event.message)
                         }

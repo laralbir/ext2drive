@@ -14,6 +14,8 @@ import com.laralnet.ext2drive.data.preferences.SettingsRepository
 import com.laralnet.ext2drive.data.storage.CompositeExternalStorageRepository
 import com.laralnet.ext2drive.data.storage.SafExternalStorageRepository
 import com.laralnet.ext2drive.data.storage.SimulatedStorageRepository
+import com.laralnet.ext2drive.data.update.ApkInstaller
+import com.laralnet.ext2drive.data.update.GitHubReleaseUpdateClient
 import com.laralnet.ext2drive.domain.BackupEngine
 import com.laralnet.ext2drive.domain.BackupErrorHandler
 import com.laralnet.ext2drive.domain.BackupPlanner
@@ -22,6 +24,7 @@ import com.laralnet.ext2drive.domain.ConflictResolver
 import com.laralnet.ext2drive.domain.TransferTelemetryCalculator
 import com.laralnet.ext2drive.service.BackupNotificationManager
 import okhttp3.OkHttpClient
+import java.io.File
 import java.util.concurrent.TimeUnit
 
 class AppContainer(application: Application) {
@@ -82,6 +85,12 @@ class AppContainer(application: Application) {
     )
 
     val notificationManager = BackupNotificationManager(application)
+
+    val updateClient = GitHubReleaseUpdateClient(
+        httpClient = okHttpClient,
+        updatesDir = File(application.cacheDir, "updates"),
+    )
+    val apkInstaller = ApkInstaller(application)
 }
 
 class Ext2DriveApplication : Application() {

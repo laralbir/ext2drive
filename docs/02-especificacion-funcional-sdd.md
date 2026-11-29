@@ -24,6 +24,7 @@
 | **RF-13** | **Control de desconexión externa** | Detecta eventos de expulsión USB/SD y errores `IOException` en lectura de origen; detiene la operación de forma limpia, evita archivos corruptos y muestra un error claro y accionable. |
 | **RF-14** | **Manejador robusto de errores y log** | Captura y clasifica errores de red, cuota Drive, autenticación, permisos y hardware; guarda un registro cronológico consultable, filtrable y exportable de eventos y errores. |
 | **RF-15** | **Versión y librerías de terceros** | Muestra la versión (`v1.0.0`), build, dominio (`ext2drive.laralnet.com`), licencia Apache 2.0 y el listado completo de dependencias open source. |
+| **RF-16** | **Actualizador automático desde GitHub** | Comprueba versiones nuevas en GitHub Releases (`laralbir/ext2drive`) de forma configurable (Manual, Al abrir, Diaria, Semanal), permite descarga automática opcional solo por Wi-Fi y lanza la instalación segura vía `FileProvider`. |
 
 ---
 

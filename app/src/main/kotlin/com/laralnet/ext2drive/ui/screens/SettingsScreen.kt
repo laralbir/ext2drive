@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -23,10 +24,12 @@ import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -42,10 +45,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
+import com.laralnet.ext2drive.BuildConfig
+import com.laralnet.ext2drive.domain.ByteFormatter
+import com.laralnet.ext2drive.domain.model.AppUpdateState
 import com.laralnet.ext2drive.domain.model.BackupMode
 import com.laralnet.ext2drive.domain.model.DriveFolder
 import com.laralnet.ext2drive.domain.model.NetworkPolicy
+import com.laralnet.ext2drive.domain.model.UpdateCheckFrequency
 import com.laralnet.ext2drive.ui.AppDestination
 import com.laralnet.ext2drive.ui.Ext2DriveUiState
 import com.laralnet.ext2drive.ui.theme.FontScaleOption
@@ -66,10 +74,17 @@ fun SettingsScreen(
     onBackupModeChange: (BackupMode) -> Unit,
     onThemeModeChange: (ThemeMode) -> Unit,
     onFontScaleChange: (FontScaleOption) -> Unit,
+    onAutoCheckUpdatesChange: (Boolean) -> Unit,
+    onUpdateFrequencyChange: (UpdateCheckFrequency) -> Unit,
+    onAutoDownloadOnWifiChange: (Boolean) -> Unit,
+    onCheckForUpdatesNow: () -> Unit,
+    onDownloadUpdate: () -> Unit,
+    onInstallUpdate: () -> Unit,
     onClearUploadHistory: () -> Unit,
     onNavigate: (AppDestination) -> Unit,
 ) {
     val palette = LocalSoftPalette.current
+    val uriHandler = LocalUriHandler.current
     var showFolderDialog by remember { mutableStateOf(false) }
 
     LazyColumn(
@@ -290,6 +305,172 @@ fun SettingsScreen(
             }
         }
 
+        // GitHub Auto-Updater
+        item {
+            SoftCard {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(Icons.Rounded.SystemUpdate, contentDescription = null, tint = palette.primary)
+                    Column {
+                        Text("Actualizaciones (GitHub)", style = MaterialTheme.typography.titleLarge)
+                        Text(
+                            text = "Versión actual: v${BuildConfig.VERSION_NAME}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = palette.textSecondary,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Buscar actualizaciones automáticamente", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            text = "Consulta las releases oficiales firmadas en GitHub",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = palette.textSecondary,
+                        )
+                    }
+                    Switch(
+                        checked = uiState.settings.autoCheckUpdates,
+                        onCheckedChange = onAutoCheckUpdatesChange,
+                    )
+                }
+
+                if (uiState.settings.autoCheckUpdates) {
+                    Spacer(Modifier.height(10.dp))
+                    Text("Frecuencia de comprobación", style = MaterialTheme.typography.labelLarge, color = palette.textSecondary)
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        UpdateCheckFrequency.entries.forEach { freq ->
+                            val active = uiState.settings.updateCheckFrequency == freq
+                            OutlinedButton(
+                                onClick = { onUpdateFrequencyChange(freq) },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(SoftRadius.Pill),
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
+                                colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
+                                    containerColor = if (active) palette.primaryContainer else androidx.compose.ui.graphics.Color.Transparent,
+                                ),
+                            ) {
+                                Text(
+                                    text = when (freq) {
+                                        UpdateCheckFrequency.MANUAL -> "Manual"
+                                        UpdateCheckFrequency.ON_APP_START -> "Al abrir"
+                                        UpdateCheckFrequency.DAILY -> "Diaria"
+                                        UpdateCheckFrequency.WEEKLY -> "Semanal"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Descargar APK automáticamente en Wi-Fi", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                text = "Prepara la actualización sin gastar datos móviles",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = palette.textSecondary,
+                            )
+                        }
+                        Switch(
+                            checked = uiState.settings.autoDownloadOnWifi,
+                            onCheckedChange = onAutoDownloadOnWifiChange,
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
+                when (val upd = uiState.appUpdateState) {
+                    AppUpdateState.Checking -> {
+                        Text(
+                            text = "Comprobando releases en GitHub...",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = palette.primary,
+                        )
+                    }
+                    is AppUpdateState.UpToDate -> {
+                        Text(
+                            text = "Tienes la última versión disponible (v${upd.currentVersion}).",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = palette.teal,
+                        )
+                    }
+                    is AppUpdateState.UpdateAvailable -> {
+                        Text(
+                            text = "Nueva versión v${upd.release.versionName} (${ByteFormatter.formatBytes(upd.release.apkSizeBytes)})",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = palette.teal,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Button(
+                            onClick = onDownloadUpdate,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(SoftRadius.Pill),
+                        ) {
+                            Text("Descargar APK v${upd.release.versionName}")
+                        }
+                    }
+                    is AppUpdateState.Downloading -> {
+                        Text(
+                            text = "Descargando v${upd.release.versionName}: ${(upd.fraction * 100).toInt()}%",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = palette.primary,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        LinearProgressIndicator(
+                            progress = { upd.fraction },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    is AppUpdateState.ReadyToInstall -> {
+                        Button(
+                            onClick = onInstallUpdate,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(SoftRadius.Pill),
+                        ) {
+                            Text("Instalar actualización v${upd.release.versionName}")
+                        }
+                    }
+                    is AppUpdateState.Error -> {
+                        Text(
+                            text = upd.message,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = palette.coral,
+                        )
+                    }
+                    AppUpdateState.Idle -> Unit
+                }
+
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = onCheckForUpdatesNow,
+                    enabled = uiState.appUpdateState !is AppUpdateState.Checking &&
+                        uiState.appUpdateState !is AppUpdateState.Downloading,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(SoftRadius.Pill),
+                ) {
+                    Text("Buscar actualizaciones ahora")
+                }
+            }
+        }
+
         // Links & Maintenance
         item {
             SoftCard(contentPadding = 6.dp) {
@@ -315,9 +496,16 @@ fun SettingsScreen(
                 )
                 HorizontalDivider(color = palette.border)
                 SettingsNavRow(
+                    icon = Icons.AutoMirrored.Rounded.MenuBook,
+                    title = "Guía de usuario online",
+                    subtitle = BuildConfig.USER_GUIDE_URL,
+                    onClick = { uriHandler.openUri(BuildConfig.USER_GUIDE_URL) },
+                )
+                HorizontalDivider(color = palette.border)
+                SettingsNavRow(
                     icon = Icons.Rounded.Info,
                     title = "Acerca de Ext2Drive y licencias",
-                    subtitle = "Versión, dominio ext2drive.laralnet.com y librerías Open Source",
+                    subtitle = "Versión, paquete com.laralnet.ext2drive y librerías Open Source",
                     onClick = { onNavigate(AppDestination.ABOUT) },
                 )
             }
