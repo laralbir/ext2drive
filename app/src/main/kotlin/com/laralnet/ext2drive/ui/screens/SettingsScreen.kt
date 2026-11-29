@@ -148,11 +148,13 @@ fun SettingsScreen(
                     ) {
                         Text("Elegir cuenta Google")
                     }
-                    OutlinedButton(
-                        onClick = onEnableDemoAccount,
-                        shape = RoundedCornerShape(SoftRadius.Pill),
-                    ) {
-                        Text("Modo Demo")
+                    if (uiState.isDemoModeAllowed) {
+                        OutlinedButton(
+                            onClick = onEnableDemoAccount,
+                            shape = RoundedCornerShape(SoftRadius.Pill),
+                        ) {
+                            Text("Modo Demo")
+                        }
                     }
                 }
                 Spacer(Modifier.height(12.dp))

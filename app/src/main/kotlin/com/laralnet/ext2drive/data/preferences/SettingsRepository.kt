@@ -21,18 +21,14 @@ import kotlinx.coroutines.flow.map
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "ext2drive_settings")
 
 data class UserSettings(
-    val driveAccount: DriveAccount? = DriveAccount(
-        email = "demo@ext2drive.laralnet.com",
-        displayName = "Cuenta Demo (Google Drive)",
-        isDemo = true,
-    ),
-    val rootDriveFolderId: String = "demo_root_backups",
-    val rootDriveFolderName: String = "Ext2Drive Backups",
+    val driveAccount: DriveAccount? = null,
+    val rootDriveFolderId: String = "root",
+    val rootDriveFolderName: String = "Mi unidad",
     val networkPolicy: NetworkPolicy = NetworkPolicy.WIFI_ONLY,
     val backupMode: BackupMode = BackupMode.MANUAL,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val fontScale: FontScaleOption = FontScaleOption.NORMAL,
-    val demoModeEnabled: Boolean = true,
+    val demoModeEnabled: Boolean = false,
     val savedSafTreeUris: Set<String> = emptySet(),
     val autoCheckUpdates: Boolean = true,
     val updateCheckFrequency: UpdateCheckFrequency = UpdateCheckFrequency.DAILY,
@@ -40,7 +36,10 @@ data class UserSettings(
     val lastUpdateCheckMillis: Long = 0L,
 )
 
-class SettingsRepository(private val context: Context) {
+class SettingsRepository(
+    private val context: Context,
+    private val demoModeAllowed: Boolean = false,
+) {
 
     private object Keys {
         val ACCOUNT_EMAIL = stringPreferencesKey("account_email")
@@ -62,14 +61,15 @@ class SettingsRepository(private val context: Context) {
 
     val settings: Flow<UserSettings> = context.dataStore.data.map { prefs ->
         val email = prefs[Keys.ACCOUNT_EMAIL]
-        val isDemo = prefs[Keys.DEMO_MODE] ?: true
+        val rawDemo = demoModeAllowed && (prefs[Keys.DEMO_MODE] ?: true)
+        val storedAccountIsDemo = prefs[Keys.ACCOUNT_IS_DEMO] ?: false
         val account = when {
-            !email.isNullOrBlank() -> DriveAccount(
+            !email.isNullOrBlank() && (!storedAccountIsDemo || demoModeAllowed) -> DriveAccount(
                 email = email,
                 displayName = prefs[Keys.ACCOUNT_NAME] ?: email,
-                isDemo = prefs[Keys.ACCOUNT_IS_DEMO] ?: isDemo,
+                isDemo = storedAccountIsDemo && demoModeAllowed,
             )
-            isDemo -> DriveAccount(
+            rawDemo -> DriveAccount(
                 email = "demo@ext2drive.laralnet.com",
                 displayName = "Cuenta Demo (Google Drive)",
                 isDemo = true,
@@ -77,10 +77,25 @@ class SettingsRepository(private val context: Context) {
             else -> null
         }
 
+        val rawRootId = prefs[Keys.ROOT_FOLDER_ID]
+        val rawRootName = prefs[Keys.ROOT_FOLDER_NAME]
+        val resolvedRootId = when {
+            !demoModeAllowed && rawRootId == "demo_root_backups" -> "root"
+            !rawRootId.isNullOrBlank() -> rawRootId
+            rawDemo -> "demo_root_backups"
+            else -> "root"
+        }
+        val resolvedRootName = when {
+            !demoModeAllowed && rawRootId == "demo_root_backups" -> "Mi unidad"
+            !rawRootName.isNullOrBlank() -> rawRootName
+            rawDemo -> "Ext2Drive Backups"
+            else -> "Mi unidad"
+        }
+
         UserSettings(
             driveAccount = account,
-            rootDriveFolderId = prefs[Keys.ROOT_FOLDER_ID] ?: "demo_root_backups",
-            rootDriveFolderName = prefs[Keys.ROOT_FOLDER_NAME] ?: "Ext2Drive Backups",
+            rootDriveFolderId = resolvedRootId,
+            rootDriveFolderName = resolvedRootName,
             networkPolicy = prefs[Keys.NETWORK_POLICY]?.let { runCatching { NetworkPolicy.valueOf(it) }.getOrNull() }
                 ?: NetworkPolicy.WIFI_ONLY,
             backupMode = prefs[Keys.BACKUP_MODE]?.let { runCatching { BackupMode.valueOf(it) }.getOrNull() }
@@ -89,7 +104,7 @@ class SettingsRepository(private val context: Context) {
                 ?: ThemeMode.SYSTEM,
             fontScale = prefs[Keys.FONT_SCALE]?.let { runCatching { FontScaleOption.valueOf(it) }.getOrNull() }
                 ?: FontScaleOption.NORMAL,
-            demoModeEnabled = isDemo,
+            demoModeEnabled = rawDemo,
             savedSafTreeUris = prefs[Keys.SAF_TREE_URIS] ?: emptySet(),
             autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true,
             updateCheckFrequency = prefs[Keys.UPDATE_FREQUENCY]?.let {
@@ -138,9 +153,10 @@ class SettingsRepository(private val context: Context) {
     }
 
     suspend fun updateDemoMode(enabled: Boolean) {
+        val effective = demoModeAllowed && enabled
         context.dataStore.edit { prefs ->
-            prefs[Keys.DEMO_MODE] = enabled
-            if (enabled && prefs[Keys.ACCOUNT_EMAIL].isNullOrBlank()) {
+            prefs[Keys.DEMO_MODE] = effective
+            if (effective && prefs[Keys.ACCOUNT_EMAIL].isNullOrBlank()) {
                 prefs[Keys.ROOT_FOLDER_ID] = "demo_root_backups"
                 prefs[Keys.ROOT_FOLDER_NAME] = "Ext2Drive Backups"
             }

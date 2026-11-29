@@ -110,9 +110,11 @@ class DelegatingDriveClient(
     private val settingsRepository: SettingsRepository,
     val realClient: GoogleDriveRestClient,
     val simulatedClient: SimulatedDriveClient,
+    private val demoModeAllowed: Boolean = false,
 ) : DriveClient {
 
     private suspend fun activeClient(): DriveClient {
+        if (!demoModeAllowed) return realClient
         val current = settingsRepository.settings.first()
         return if (current.demoModeEnabled || current.driveAccount?.isDemo == true) {
             simulatedClient
