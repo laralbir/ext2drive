@@ -26,6 +26,7 @@ android {
 
     buildConfigField("String", "APP_DOMAIN", "\"ext2drive.laralnet.com\"")
     buildConfigField("String", "GITHUB_REPO", "\"https://github.com/laralbir/ext2drive\"")
+    buildConfigField("String", "USER_GUIDE_URL", "\"https://laralbir.github.io/ext2drive/\"")
     buildConfigField("String", "LICENSE_NAME", "\"Apache License 2.0\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

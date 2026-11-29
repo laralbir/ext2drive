@@ -5,12 +5,14 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.laralnet.ext2drive.domain.model.BackupMode
 import com.laralnet.ext2drive.domain.model.DriveAccount
 import com.laralnet.ext2drive.domain.model.NetworkPolicy
+import com.laralnet.ext2drive.domain.model.UpdateCheckFrequency
 import com.laralnet.ext2drive.ui.theme.FontScaleOption
 import com.laralnet.ext2drive.ui.theme.ThemeMode
 import kotlinx.coroutines.flow.Flow
@@ -32,6 +34,10 @@ data class UserSettings(
     val fontScale: FontScaleOption = FontScaleOption.NORMAL,
     val demoModeEnabled: Boolean = true,
     val savedSafTreeUris: Set<String> = emptySet(),
+    val autoCheckUpdates: Boolean = true,
+    val updateCheckFrequency: UpdateCheckFrequency = UpdateCheckFrequency.DAILY,
+    val autoDownloadOnWifi: Boolean = false,
+    val lastUpdateCheckMillis: Long = 0L,
 )
 
 class SettingsRepository(private val context: Context) {
@@ -48,6 +54,10 @@ class SettingsRepository(private val context: Context) {
         val FONT_SCALE = stringPreferencesKey("font_scale")
         val DEMO_MODE = booleanPreferencesKey("demo_mode")
         val SAF_TREE_URIS = stringSetPreferencesKey("saf_tree_uris")
+        val AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
+        val UPDATE_FREQUENCY = stringPreferencesKey("update_frequency")
+        val AUTO_DOWNLOAD_WIFI = booleanPreferencesKey("auto_download_wifi")
+        val LAST_UPDATE_CHECK = longPreferencesKey("last_update_check")
     }
 
     val settings: Flow<UserSettings> = context.dataStore.data.map { prefs ->
@@ -81,6 +91,12 @@ class SettingsRepository(private val context: Context) {
                 ?: FontScaleOption.NORMAL,
             demoModeEnabled = isDemo,
             savedSafTreeUris = prefs[Keys.SAF_TREE_URIS] ?: emptySet(),
+            autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true,
+            updateCheckFrequency = prefs[Keys.UPDATE_FREQUENCY]?.let {
+                runCatching { UpdateCheckFrequency.valueOf(it) }.getOrNull()
+            } ?: UpdateCheckFrequency.DAILY,
+            autoDownloadOnWifi = prefs[Keys.AUTO_DOWNLOAD_WIFI] ?: false,
+            lastUpdateCheckMillis = prefs[Keys.LAST_UPDATE_CHECK] ?: 0L,
         )
     }
 
@@ -136,5 +152,21 @@ class SettingsRepository(private val context: Context) {
             val current = prefs[Keys.SAF_TREE_URIS] ?: emptySet()
             prefs[Keys.SAF_TREE_URIS] = current + uriString
         }
+    }
+
+    suspend fun updateAutoCheckUpdates(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.AUTO_CHECK_UPDATES] = enabled }
+    }
+
+    suspend fun updateCheckFrequency(frequency: UpdateCheckFrequency) {
+        context.dataStore.edit { it[Keys.UPDATE_FREQUENCY] = frequency.name }
+    }
+
+    suspend fun updateAutoDownloadOnWifi(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.AUTO_DOWNLOAD_WIFI] = enabled }
+    }
+
+    suspend fun updateLastCheckTimestamp(timestampMillis: Long) {
+        context.dataStore.edit { it[Keys.LAST_UPDATE_CHECK] = timestampMillis }
     }
 }

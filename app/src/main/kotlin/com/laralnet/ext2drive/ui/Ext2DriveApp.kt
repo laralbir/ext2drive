@@ -1,18 +1,28 @@
 package com.laralnet.ext2drive.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -23,6 +33,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -32,6 +43,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.laralnet.ext2drive.domain.ByteFormatter
+import com.laralnet.ext2drive.domain.model.AppUpdateState
 import com.laralnet.ext2drive.ui.screens.AboutScreen
 import com.laralnet.ext2drive.ui.screens.BackupScreen
 import com.laralnet.ext2drive.ui.screens.CameraRulesScreen
@@ -53,6 +66,7 @@ fun Ext2DriveApp(
     onOpenSafPicker: () -> Unit,
 ) {
     var showSplash by remember { mutableStateOf(true) }
+    var showUpdateDialog by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         delay(650L)
         showSplash = false
@@ -148,6 +162,7 @@ fun Ext2DriveApp(
                                 onSimulateModifiedFile = viewModel::simulateModifiedFileOnCard,
                                 onSimulateDisconnect = viewModel::simulateUsbDisconnect,
                                 onReconnectDemo = viewModel::reconnectDemoCard,
+                                onOpenUpdateDialog = { showUpdateDialog = true },
                             )
                             AppDestination.EXPLORER -> ExplorerScreen(
                                 uiState = uiState,
@@ -183,6 +198,12 @@ fun Ext2DriveApp(
                                 onBackupModeChange = viewModel::updateBackupMode,
                                 onThemeModeChange = viewModel::updateThemeMode,
                                 onFontScaleChange = viewModel::updateFontScale,
+                                onAutoCheckUpdatesChange = viewModel::updateAutoCheckUpdates,
+                                onUpdateFrequencyChange = viewModel::updateCheckFrequency,
+                                onAutoDownloadOnWifiChange = viewModel::updateAutoDownloadOnWifi,
+                                onCheckForUpdatesNow = { viewModel.checkForUpdates(manual = true) },
+                                onDownloadUpdate = { viewModel.downloadAvailableUpdate() },
+                                onInstallUpdate = viewModel::installDownloadedUpdate,
                                 onClearUploadHistory = viewModel::clearUploadedHistory,
                                 onNavigate = viewModel::navigateTo,
                             )
@@ -204,13 +225,92 @@ fun Ext2DriveApp(
                             AppDestination.ABOUT -> AboutScreen(
                                 uiState = uiState,
                                 onBack = { viewModel.navigateTo(AppDestination.SETTINGS) },
+                                onCheckForUpdates = { viewModel.checkForUpdates(manual = true) },
+                                onOpenUpdateDialog = { showUpdateDialog = true },
                             )
                         }
                     }
                 }
             }
 
+            if (showUpdateDialog) {
+                AppUpdateDialog(
+                    state = uiState.appUpdateState,
+                    onDismiss = { showUpdateDialog = false },
+                    onDownload = { viewModel.downloadAvailableUpdate() },
+                    onInstall = {
+                        viewModel.installDownloadedUpdate()
+                        showUpdateDialog = false
+                    },
+                )
+            }
+
             Ext2DriveSplashOverlay(visible = showSplash)
         }
     }
+}
+
+@Composable
+private fun AppUpdateDialog(
+    state: AppUpdateState,
+    onDismiss: () -> Unit,
+    onDownload: () -> Unit,
+    onInstall: () -> Unit,
+) {
+    val palette = LocalSoftPalette.current
+    val release = when (state) {
+        is AppUpdateState.UpdateAvailable -> state.release
+        is AppUpdateState.Downloading -> state.release
+        is AppUpdateState.ReadyToInstall -> state.release
+        else -> null
+    } ?: return
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = palette.surface,
+        icon = { Icon(Icons.Rounded.SystemUpdate, contentDescription = null, tint = palette.primary) },
+        title = { Text("Actualización disponible: v${release.versionName}") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Archivo firmado desde GitHub: ${release.apkFileName} (${ByteFormatter.formatBytes(release.apkSizeBytes)})",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.textSecondary,
+                )
+                Text(
+                    text = release.releaseNotes,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = palette.textPrimary,
+                )
+                if (state is AppUpdateState.Downloading) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "Descargando ${(state.fraction * 100).toInt()}%...",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = palette.primary,
+                    )
+                    LinearProgressIndicator(
+                        progress = { state.fraction },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            when (state) {
+                is AppUpdateState.UpdateAvailable -> Button(onClick = onDownload) {
+                    Text("Descargar APK")
+                }
+                is AppUpdateState.ReadyToInstall -> Button(onClick = onInstall) {
+                    Text("Instalar ahora")
+                }
+                else -> Unit
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Más tarde")
+            }
+        },
+    )
 }
