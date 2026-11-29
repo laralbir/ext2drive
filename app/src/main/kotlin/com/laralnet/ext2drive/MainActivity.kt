@@ -1,38 +1,90 @@
 package com.laralnet.ext2drive
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
-import com.laralnet.ext2drive.ui.theme.Ext2DriveTheme
-import com.laralnet.ext2drive.ui.theme.OrbitalBackupSpinner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.laralnet.ext2drive.ui.Ext2DriveApp
+import com.laralnet.ext2drive.ui.Ext2DriveViewModel
+import com.laralnet.ext2drive.ui.UiOneShotEvent
 
 class MainActivity : ComponentActivity() {
+
+    private val viewModel: Ext2DriveViewModel by viewModels()
+
+    private val safPickerLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocumentTree(),
+    ) { uri ->
+        if (uri != null) {
+            viewModel.registerExternalTreeUri(uri)
+        }
+    }
+
+    private val authResolutionLauncher = registerForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult(),
+    ) { result ->
+        viewModel.handleGoogleAuthResult(result.data)
+    }
+
+    private val notificationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { _ -> }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        requestNotificationPermissionIfNeeded()
+
         setContent {
-            Ext2DriveTheme {
-                Scaffold { padding ->
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(padding),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        OrbitalBackupSpinner()
-                        Text("Ext2Drive")
+            val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+            val snackbarHostState = remember { SnackbarHostState() }
+
+            LaunchedEffect(Unit) {
+                viewModel.events.collect { event ->
+                    when (event) {
+                        is UiOneShotEvent.LaunchAuthIntent -> {
+                            authResolutionLauncher.launch(
+                                IntentSenderRequest.Builder(event.intentSender).build(),
+                            )
+                        }
+                        is UiOneShotEvent.ShowMessage -> {
+                            snackbarHostState.showSnackbar(event.message)
+                        }
                     }
                 }
+            }
+
+            Ext2DriveApp(
+                uiState = uiState,
+                viewModel = viewModel,
+                snackbarHostState = snackbarHostState,
+                onOpenSafPicker = { safPickerLauncher.launch(null) },
+            )
+        }
+    }
+
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
         }
     }
