@@ -179,13 +179,19 @@ class CompositeExternalStorageRepository(
     val safRepository: SafExternalStorageRepository,
     val simulatedRepository: SimulatedStorageRepository,
     private val settingsRepository: SettingsRepository,
+    private val demoModeAllowed: Boolean = false,
 ) : ExternalStorageRepository {
 
     override val connectionEvents: Flow<Boolean> =
-        merge(safRepository.connectionEvents, simulatedRepository.connectionEvents)
+        if (demoModeAllowed) {
+            merge(safRepository.connectionEvents, simulatedRepository.connectionEvents)
+        } else {
+            safRepository.connectionEvents
+        }
 
     override suspend fun getConnectedDevices(): List<ExternalStorageDevice> {
         val real = safRepository.getConnectedDevices()
+        if (!demoModeAllowed) return real
         val demoEnabled = settingsRepository.settings.first().demoModeEnabled
         val sim = if (demoEnabled) simulatedRepository.getConnectedDevices() else emptyList()
         return real + sim

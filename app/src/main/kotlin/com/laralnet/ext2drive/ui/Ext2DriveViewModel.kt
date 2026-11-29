@@ -13,6 +13,7 @@ import com.laralnet.ext2drive.data.preferences.UserSettings
 import com.laralnet.ext2drive.data.storage.DemoCardProfile
 import com.laralnet.ext2drive.data.update.ApkInstallLaunchResult
 import com.laralnet.ext2drive.data.update.UpdateCheckOutcome
+import com.laralnet.ext2drive.domain.AppEnvironment
 import com.laralnet.ext2drive.domain.ByteFormatter
 import com.laralnet.ext2drive.domain.model.AppUpdateState
 import com.laralnet.ext2drive.domain.model.BackupMode
@@ -88,7 +89,9 @@ data class Ext2DriveUiState(
     val networkSummary: String = "Wi-Fi conectado",
     val driveFolders: List<DriveFolder> = emptyList(),
     val isLoadingDriveFolders: Boolean = false,
-    val activeDemoProfile: DemoCardProfile? = DemoCardProfile.NIKON_Z50II,
+    val activeDemoProfile: DemoCardProfile? = null,
+    val appEnvironment: AppEnvironment = AppEnvironment.PRODUCTION,
+    val isDemoModeAllowed: Boolean = false,
     val libraries: List<ThirdPartyLibrary> = ThirdPartyLibrariesCatalog.all,
     val appUpdateState: AppUpdateState = AppUpdateState.Idle,
 ) {
@@ -119,7 +122,13 @@ class Ext2DriveViewModel(application: Application) : AndroidViewModel(applicatio
     private val app = application as Ext2DriveApplication
     private val container = app.container
 
-    private val _uiState = MutableStateFlow(Ext2DriveUiState())
+    private val _uiState = MutableStateFlow(
+        Ext2DriveUiState(
+            appEnvironment = container.appEnvironment,
+            isDemoModeAllowed = container.isDemoModeAllowed,
+            activeDemoProfile = if (container.isDemoModeAllowed) container.simulatedStorageRepository.currentProfile() else null,
+        ),
+    )
     val uiState: StateFlow<Ext2DriveUiState> = _uiState.asStateFlow()
 
     private val _events = MutableSharedFlow<UiOneShotEvent>(extraBufferCapacity = 8)
@@ -246,6 +255,7 @@ class Ext2DriveViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun selectDemoCardProfile(profile: DemoCardProfile) {
+        if (!container.isDemoModeAllowed) return
         viewModelScope.launch {
             container.settingsRepository.updateDemoMode(true)
             container.simulatedStorageRepository.selectProfile(profile)
@@ -265,6 +275,7 @@ class Ext2DriveViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun simulateModifiedFileOnCard() {
+        if (!container.isDemoModeAllowed) return
         viewModelScope.launch {
             container.simulatedStorageRepository.simulateFileModified()
             refreshDevicesAndScan()
@@ -273,6 +284,7 @@ class Ext2DriveViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun simulateUsbDisconnect() {
+        if (!container.isDemoModeAllowed) return
         viewModelScope.launch {
             container.simulatedStorageRepository.simulateDisconnect()
             appendWarningLog("Hardware USB/SD", "Desconexión simulada", "Se simuló la extracción física de la tarjeta SD.")
@@ -281,6 +293,7 @@ class Ext2DriveViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun reconnectDemoCard() {
+        if (!container.isDemoModeAllowed) return
         viewModelScope.launch {
             container.simulatedStorageRepository.reconnectCurrentProfile()
             refreshDevicesAndScan()
@@ -289,7 +302,12 @@ class Ext2DriveViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun startFullBackup() {
         val device = _uiState.value.activeDevice ?: run {
-            _events.tryEmit(UiOneShotEvent.ShowMessage("Conecta una tarjeta SD o activa una tarjeta demo primero."))
+            val msg = if (container.isDemoModeAllowed) {
+                "Conecta una tarjeta SD o activa una tarjeta demo primero."
+            } else {
+                "Conecta una tarjeta SD o unidad USB OTG primero."
+            }
+            _events.tryEmit(UiOneShotEvent.ShowMessage(msg))
             return
         }
         BackupForegroundService.startBackup(
@@ -449,6 +467,7 @@ class Ext2DriveViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun enableDemoAccount() {
+        if (!container.isDemoModeAllowed) return
         viewModelScope.launch {
             container.googleAuthManager.signOut()
             container.settingsRepository.updateDemoMode(true)

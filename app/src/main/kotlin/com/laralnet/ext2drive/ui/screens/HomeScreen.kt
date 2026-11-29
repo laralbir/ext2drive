@@ -235,7 +235,9 @@ fun HomeScreen(
                     ExternalStorageHeroCard(
                         uiState = uiState,
                         modifier = Modifier.weight(1.25f),
-                        onChangeSource = { showSourceSheet = true },
+                        onChangeSource = {
+                            if (uiState.isDemoModeAllowed) showSourceSheet = true else onOpenSafPicker()
+                        },
                         onStartFullBackup = onStartFullBackup,
                         onOpenExplorer = { onNavigate(AppDestination.EXPLORER) },
                         onReconnectDemo = onReconnectDemo,
@@ -253,7 +255,9 @@ fun HomeScreen(
             item {
                 ExternalStorageHeroCard(
                     uiState = uiState,
-                    onChangeSource = { showSourceSheet = true },
+                    onChangeSource = {
+                        if (uiState.isDemoModeAllowed) showSourceSheet = true else onOpenSafPicker()
+                    },
                     onStartFullBackup = onStartFullBackup,
                     onOpenExplorer = { onNavigate(AppDestination.EXPLORER) },
                     onReconnectDemo = onReconnectDemo,
@@ -331,7 +335,7 @@ fun HomeScreen(
         item { Spacer(modifier = Modifier.height(12.dp)) }
     }
 
-    if (showSourceSheet) {
+    if (showSourceSheet && uiState.isDemoModeAllowed) {
         ModalBottomSheet(
             onDismissRequest = { showSourceSheet = false },
             containerColor = palette.surface,
@@ -442,7 +446,11 @@ private fun ExternalStorageHeroCard(
             EmptyStateIllustration(
                 icon = Icons.Rounded.SdCard,
                 title = "Ninguna tarjeta conectada",
-                description = "Conecta un lector USB OTG o activa una tarjeta demo para comenzar.",
+                description = if (uiState.isDemoModeAllowed) {
+                    "Conecta un lector USB OTG o activa una tarjeta demo para comenzar."
+                } else {
+                    "Conecta un lector USB OTG con tu tarjeta SD para comenzar."
+                },
                 action = {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Button(
@@ -451,7 +459,7 @@ private fun ExternalStorageHeroCard(
                         ) {
                             Text("Conectar unidad")
                         }
-                        if (uiState.settings.demoModeEnabled) {
+                        if (uiState.isDemoModeAllowed && uiState.settings.demoModeEnabled) {
                             OutlinedButton(
                                 onClick = onReconnectDemo,
                                 shape = RoundedCornerShape(SoftRadius.Pill),
@@ -712,7 +720,7 @@ private fun DriveDestinationCard(
             )
         }
 
-        if (uiState.settings.demoModeEnabled) {
+        if (uiState.isDemoModeAllowed && uiState.settings.demoModeEnabled) {
             Spacer(Modifier.height(12.dp))
             Text(
                 text = "Herramientas de prueba rápida (Modo Demo):",

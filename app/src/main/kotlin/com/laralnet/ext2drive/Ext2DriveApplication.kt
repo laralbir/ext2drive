@@ -1,6 +1,7 @@
 package com.laralnet.ext2drive
 
 import android.app.Application
+import com.laralnet.ext2drive.data.DeviceEnvironmentDetector
 import com.laralnet.ext2drive.data.drive.DelegatingDriveClient
 import com.laralnet.ext2drive.data.drive.GoogleAuthManager
 import com.laralnet.ext2drive.data.drive.GoogleDriveRestClient
@@ -29,9 +30,12 @@ import java.util.concurrent.TimeUnit
 
 class AppContainer(application: Application) {
 
+    val appEnvironment = DeviceEnvironmentDetector.currentEnvironment()
+    val isDemoModeAllowed = appEnvironment.isDemoModeAllowed
+
     private val dbHelper = Ext2DriveDatabaseHelper(application)
 
-    val settingsRepository = SettingsRepository(application)
+    val settingsRepository = SettingsRepository(application, demoModeAllowed = isDemoModeAllowed)
     val uploadedFileStore = SqliteUploadedFileStore(dbHelper)
     val cameraRuleStore = SqliteCameraRuleStore(dbHelper)
     val eventLogStore = SqliteEventLogStore(dbHelper)
@@ -54,6 +58,7 @@ class AppContainer(application: Application) {
         settingsRepository = settingsRepository,
         realClient = realDriveClient,
         simulatedClient = simulatedDriveClient,
+        demoModeAllowed = isDemoModeAllowed,
     )
 
     val safStorageRepository = SafExternalStorageRepository(application, settingsRepository)
@@ -62,6 +67,7 @@ class AppContainer(application: Application) {
         safRepository = safStorageRepository,
         simulatedRepository = simulatedStorageRepository,
         settingsRepository = settingsRepository,
+        demoModeAllowed = isDemoModeAllowed,
     )
 
     val cameraDetector = CameraDetector()
