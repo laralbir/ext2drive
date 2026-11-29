@@ -2,6 +2,12 @@
 
 Todos los cambios notables de **Ext2Drive** (`com.laralnet.ext2drive`) se documentan en este archivo siguiendo [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [Conventional Commits v1.0.0](https://www.conventionalcommits.org/en/v1.0.0/).
 
+## [1.0.2] - 2026-11-29
+
+### 🔒 Seguridad y Entornos
+- **Restricción del Modo Demo**: El Modo Demo y las tarjetas SD simuladas ahora solo están disponibles en compilaciones `debug` ejecutadas sobre un emulador Android (`Development · Emulador`). En dispositivos físicos (`Staging` en debug o `Producción` en release) y en cualquier APK release queda completamente deshabilitado y oculto en la interfaz.
+- **Indicador de entorno**: La pantalla *Acerca de* muestra el entorno activo (`Producción`, `Staging` o `Development · Emulador`).
+
 ## [1.0.1] - 2026-11-29
 
 ### 🛡️ Mejorado

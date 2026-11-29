@@ -97,7 +97,11 @@ fun ExplorerScreen(
             EmptyStateIllustration(
                 icon = Icons.Rounded.SdCard,
                 title = "No hay almacenamiento conectado",
-                description = "Conecta tu tarjeta SD o activa una tarjeta demo desde Inicio para explorar archivos.",
+                description = if (uiState.isDemoModeAllowed) {
+                    "Conecta tu tarjeta SD o activa una tarjeta demo desde Inicio para explorar archivos."
+                } else {
+                    "Conecta tu tarjeta SD o unidad USB OTG desde Inicio para explorar archivos."
+                },
                 action = {
                     Button(
                         onClick = onGoHome,

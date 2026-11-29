@@ -142,7 +142,7 @@ fun AboutScreen(
                             contentColor = palette.teal,
                         )
                         StatusPill(
-                            text = "100% Open Source",
+                            text = uiState.appEnvironment.label,
                             containerColor = palette.primaryContainer,
                             contentColor = palette.primary,
                         )
