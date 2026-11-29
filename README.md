@@ -1,0 +1,35 @@
+# 📸☁️ Ext2Drive
+
+> **Backups inteligentes y amigables desde tarjetas SD y almacenamientos externos hacia Google Drive.**
+
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+[![Platform](https://img.shields.io/badge/Platform-Android_8.0%2B_(API_26%2B)-3DDC84.svg)]()
+[![Domain](https://img.shields.io/badge/Domain-ext2drive.laralnet.com-3B66F5.svg)](https://ext2drive.laralnet.com)
+
+**Ext2Drive** es una aplicación Android nativa de código abierto diseñada para fotógrafos, creadores de contenido y viajeros que necesitan respaldar tarjetas SD (Nikon Z50II, GoPro HERO 9 Black, Insta360 X4, DJI, Sony, Canon, etc.) y unidades USB conectadas por OTG directamente hacia su cuenta de Google Drive, sin PC de por medio.
+
+---
+
+## ✨ Características principales
+
+- 🔍 **Detección automática de cámara y procedencia**: Analiza carpetas (`100NCZ50`, `100GOPRO`, `Camera01`...) y extensiones (`.NEF`, `.MP4`, `.insv`, `.insp`) para organizar automáticamente en subcarpetas (`nikon/`, `gopro/`, `insta360/`, etc.). Si no reconoce la tarjeta, te pregunta dónde guardarla y permite crear nuevas reglas.
+- 🗂️ **Todo o selección granular**: Haz copia de seguridad de toda la tarjeta con un toque o selecciona carpetas y ficheros individuales.
+- 🔄 **Deduplicación y resolución de conflictos estilo FileZilla**: Omite archivos ya subidos. Si un archivo cambió en la tarjeta SD, te permite decidir: *Sobreescribir*, *Omitir*, *Renombrar*, o aplicar *Sobreescribir siempre durante este backup*, *si es más reciente*, etc.
+- 📊 **Telemetría en vivo y segundo plano**: Progreso en porcentaje, MB/GB subidos, velocidad en MB/s y tiempo estimado (ETA) tanto en pantalla como en la notificación persistente, con botón para **abortar** en cualquier momento y detección segura de desconexión USB.
+- ⚙️ **Totalmente configurable**: Selector de cuenta Google Drive, carpeta destino, solo Wi-Fi o datos móviles, backup automático al conectar o manual, modo claro/oscuro, tamaño de texto configurable y soporte adaptado a smartphone y tablet.
+- 🛡️ **Tolerante a fallos y transparente**: Registro detallado de eventos y errores, versión y listado completo de librerías de terceros open source.
+
+---
+
+## 📚 Documentación y Guías
+
+- 🛠️ **Documentación técnica y de producto (SDD, arquitectura, TDD, Git Flow)**: [`/docs`](docs/README.md)
+- 📖 **Guías de usuario en HTML (sin tecnicismos, con capturas y descargo de responsabilidad)**: [`/guides`](guides/index.html)
+
+---
+
+## 📜 Metodología y Licencia
+
+- **Spec-Driven Development (SDD)** y **Test-Driven Development (TDD)**
+- **Git Flow** (`main`, `develop`, `feature/*`, `release/*`) + **Conventional Commits v1.0.0**
+- **Licencia Open Source:** [Apache License 2.0](LICENSE)
