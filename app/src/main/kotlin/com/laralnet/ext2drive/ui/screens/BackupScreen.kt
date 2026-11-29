@@ -106,7 +106,7 @@ fun BackupScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Estado del Backup",
                         style = MaterialTheme.typography.headlineMedium,
@@ -119,6 +119,7 @@ fun BackupScreen(
                     )
                 }
                 progress?.currentOriginFolder?.let { origin ->
+                    Spacer(Modifier.width(8.dp))
                     CameraBrandBadge(originKey = origin, displayLabel = origin.uppercase())
                 }
             }
