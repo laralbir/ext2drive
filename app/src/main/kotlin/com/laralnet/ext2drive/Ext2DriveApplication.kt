@@ -1,5 +1,96 @@
 package com.laralnet.ext2drive
 
 import android.app.Application
+import com.laralnet.ext2drive.data.drive.DelegatingDriveClient
+import com.laralnet.ext2drive.data.drive.GoogleAuthManager
+import com.laralnet.ext2drive.data.drive.GoogleDriveRestClient
+import com.laralnet.ext2drive.data.drive.SimulatedDriveClient
+import com.laralnet.ext2drive.data.local.Ext2DriveDatabaseHelper
+import com.laralnet.ext2drive.data.local.SqliteCameraRuleStore
+import com.laralnet.ext2drive.data.local.SqliteEventLogStore
+import com.laralnet.ext2drive.data.local.SqliteUploadedFileStore
+import com.laralnet.ext2drive.data.network.NetworkMonitor
+import com.laralnet.ext2drive.data.preferences.SettingsRepository
+import com.laralnet.ext2drive.data.storage.CompositeExternalStorageRepository
+import com.laralnet.ext2drive.data.storage.SafExternalStorageRepository
+import com.laralnet.ext2drive.data.storage.SimulatedStorageRepository
+import com.laralnet.ext2drive.domain.BackupEngine
+import com.laralnet.ext2drive.domain.BackupErrorHandler
+import com.laralnet.ext2drive.domain.BackupPlanner
+import com.laralnet.ext2drive.domain.CameraDetector
+import com.laralnet.ext2drive.domain.ConflictResolver
+import com.laralnet.ext2drive.domain.TransferTelemetryCalculator
+import com.laralnet.ext2drive.service.BackupNotificationManager
+import okhttp3.OkHttpClient
+import java.util.concurrent.TimeUnit
 
-class Ext2DriveApplication : Application()
+class AppContainer(application: Application) {
+
+    private val dbHelper = Ext2DriveDatabaseHelper(application)
+
+    val settingsRepository = SettingsRepository(application)
+    val uploadedFileStore = SqliteUploadedFileStore(dbHelper)
+    val cameraRuleStore = SqliteCameraRuleStore(dbHelper)
+    val eventLogStore = SqliteEventLogStore(dbHelper)
+
+    val networkMonitor = NetworkMonitor(application)
+    val googleAuthManager = GoogleAuthManager(application)
+
+    private val okHttpClient = OkHttpClient.Builder()
+        .connectTimeout(30, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
+        .writeTimeout(60, TimeUnit.SECONDS)
+        .build()
+
+    val simulatedDriveClient = SimulatedDriveClient()
+    val realDriveClient = GoogleDriveRestClient(
+        httpClient = okHttpClient,
+        tokenProvider = { googleAuthManager.getCurrentToken() },
+    )
+    val driveClient = DelegatingDriveClient(
+        settingsRepository = settingsRepository,
+        realClient = realDriveClient,
+        simulatedClient = simulatedDriveClient,
+    )
+
+    val safStorageRepository = SafExternalStorageRepository(application, settingsRepository)
+    val simulatedStorageRepository = SimulatedStorageRepository()
+    val storageRepository = CompositeExternalStorageRepository(
+        safRepository = safStorageRepository,
+        simulatedRepository = simulatedStorageRepository,
+        settingsRepository = settingsRepository,
+    )
+
+    val cameraDetector = CameraDetector()
+    val conflictResolver = ConflictResolver()
+    val backupPlanner = BackupPlanner(uploadedFileStore)
+    val errorHandler = BackupErrorHandler()
+    val telemetryCalculator = TransferTelemetryCalculator()
+
+    val backupEngine = BackupEngine(
+        storageRepository = storageRepository,
+        driveClient = driveClient,
+        uploadedFileStore = uploadedFileStore,
+        cameraRuleStore = cameraRuleStore,
+        eventLogStore = eventLogStore,
+        networkStatusProvider = networkMonitor,
+        cameraDetector = cameraDetector,
+        conflictResolver = conflictResolver,
+        backupPlanner = backupPlanner,
+        errorHandler = errorHandler,
+        telemetryCalculator = telemetryCalculator,
+    )
+
+    val notificationManager = BackupNotificationManager(application)
+}
+
+class Ext2DriveApplication : Application() {
+    lateinit var container: AppContainer
+        private set
+
+    override fun onCreate() {
+        super.onCreate()
+        container = AppContainer(this)
+        container.notificationManager.ensureChannels()
+    }
+}
