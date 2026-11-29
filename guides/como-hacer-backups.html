@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cómo hacer Backups — Ext2Drive</title>
+  <link rel="stylesheet" href="assets/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="index.html">
+        <span class="brand-badge">☁️</span>
+        <span>Ext2Drive · Guía fácil</span>
+      </a>
+      <nav class="nav-links">
+        <a href="index.html">🏠 Inicio</a>
+        <a href="configuracion-inicial.html">⚙️ Configuración</a>
+        <a class="active" href="como-hacer-backups.html">📸 Cómo hacer backups</a>
+        <a href="errores-y-soluciones.html">🛠️ Errores</a>
+        <a href="descargo-de-responsabilidad.html">⚖️ Descargo</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <span class="pill teal">📸 Paso a paso</span>
+      <h1>Cómo hacer una copia de seguridad de tu tarjeta SD o USB</h1>
+      <p>Puedes copiar la tarjeta entera con un solo botón o elegir únicamente unas cuantas fotos y vídeos.</p>
+    </section>
+
+    <section class="step-card with-shot">
+      <div>
+        <h2><span class="step-number">1</span> Copiar toda la tarjeta o elegir archivos</h2>
+        <p>En <strong>Inicio</strong> verás cuánto ocupan tus fotos y vídeos, y qué cámara ha reconocido la app (por ejemplo, <strong>NIKON</strong>, <strong>GOPRO</strong> o <strong>INSTA360</strong>).</p>
+        <ul>
+          <li>Si quieres copiarlo todo, pulsa <strong>Hacer Backup</strong> directamente.</li>
+          <li>Si solo quieres guardar algunas carpetas o archivos concretos, entra en <strong>Explorar</strong>, marca sus casillas y toca <strong>Subir selección</strong>.</li>
+        </ul>
+        <div class="callout tip">
+          <strong>❓ ¿Y si la app no reconoce la cámara?</strong><br />
+          Si conectas un pendrive normal o una cámara poco habitual, Ext2Drive te preguntará en qué subcarpeta de Google Drive quieres guardarlo y te ofrecerá recordarlo para la próxima vez.
+        </div>
+      </div>
+      <div class="screenshot-frame">
+        <img src="assets/screenshots/02-explorador-seleccion.png" alt="Selección de archivos en Explorador" />
+        <div class="screenshot-caption">Marca carpetas o archivos individuales en Explorador</div>
+      </div>
+    </section>
+
+    <section class="step-card with-shot">
+      <div>
+        <h2><span class="step-number">2</span> Sigue el progreso (incluso con la app minimizada)</h2>
+        <p>Una vez empieza la copia, Ext2Drive sigue trabajando en segundo plano aunque cambies de aplicación o apagues la pantalla.</p>
+        <ul>
+          <li>Verás el <strong>porcentaje exacto</strong> en el círculo central.</li>
+          <li>Los <strong>megas o gigas subidos</strong> frente al total, la <strong>velocidad</strong> (MB/s) y el <strong>tiempo estimado restante</strong>.</li>
+          <li>En la barra de notificaciones de Android tendrás esa misma información y un botón <strong>Abortar</strong> por si decides parar en cualquier momento.</li>
+        </ul>
+      </div>
+      <div class="screenshot-frame">
+        <img src="assets/screenshots/03-backup-progreso.png" alt="Pantalla de progreso y archivos omitidos" />
+        <div class="screenshot-caption">Progreso claro, velocidad, tiempo restante y archivos ya subidos omitidos</div>
+      </div>
+    </section>
+
+    <section class="step-card with-shot">
+      <div>
+        <h2><span class="step-number">3</span> ¿Qué pasa si un archivo ya estaba en Drive pero ha cambiado?</h2>
+        <p>Si Ext2Drive detecta que un archivo ya existe en Google Drive pero ahora tiene distinto tamaño o una fecha más nueva en tu tarjeta SD, te mostrará una ventana muy sencilla (como en FileZilla) para que decidas:</p>
+        <ul>
+          <li><strong>Sobreescribir:</strong> sustituye la copia antigua en Drive por la versión nueva.</li>
+          <li><strong>Omitir:</strong> deja intacto el archivo que ya estaba en Drive.</li>
+          <li><strong>Renombrar:</strong> guarda ambos añadiendo <code>(2)</code> al nuevo.</li>
+          <li><strong>Recordar durante este backup:</strong> puedes marcar <em>"Sobreescribir siempre durante este backup"</em> o <em>"si es más reciente"</em> para no tener que pulsar archivo por archivo.</li>
+        </ul>
+      </div>
+      <div class="screenshot-frame">
+        <img src="assets/screenshots/04-conflicto-filezilla.png" alt="Diálogo de archivo modificado estilo FileZilla" />
+        <div class="screenshot-caption">Opciones claras cuando un archivo ha cambiado</div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <span>Ext2Drive · Guía de usuario</span>
+    <span><a href="errores-y-soluciones.html">Siguiente: Errores y soluciones 🛠️ →</a></span>
+  </footer>
+</body>
+</html>

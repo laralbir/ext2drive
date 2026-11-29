@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Ext2Drive</string>
+    <string name="notif_channel_progress_name">Progreso de Backup</string>
+    <string name="notif_channel_progress_desc">Muestra el avance en tiempo real, velocidad y tiempo restante de las copias hacia Google Drive</string>
+    <string name="notif_channel_alerts_name">Alertas y Conflictos</string>
+    <string name="notif_channel_alerts_desc">Avisos cuando se detecta una tarjeta nueva, un archivo modificado o un error de conexión</string>
+    <string name="notif_action_abort">Abortar</string>
+</resources>
