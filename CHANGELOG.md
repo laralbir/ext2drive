@@ -2,6 +2,11 @@
 
 Todos los cambios notables de **Ext2Drive** (`com.laralnet.ext2drive`) se documentan en este archivo siguiendo [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [Conventional Commits v1.0.0](https://www.conventionalcommits.org/en/v1.0.0/).
 
+## [1.0.1] - 2026-11-29
+
+### 🛡️ Mejorado
+- **Protección del botón Atrás del sistema**: navegar hacia atrás sube jerárquicamente entre subcarpetas del Explorador, vuelve desde subpantallas (*Acerca de* → *Ajustes*, *Reglas*/*Logs* → *Inicio*), y en *Inicio* requiere pulsar Atrás **dos veces en 2 segundos** mostrando un aviso claro (indicando además si hay un backup activo en segundo plano) antes de cerrar la app.
+
 ## [1.0.0] - 2026-11-29
 
 ### ✨ Añadido
