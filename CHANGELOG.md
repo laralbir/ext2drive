@@ -2,6 +2,15 @@
 
 Todos los cambios notables de **Ext2Drive** (`com.laralnet.ext2drive`) se documentan en este archivo siguiendo [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [Conventional Commits v1.0.0](https://www.conventionalcommits.org/en/v1.0.0/).
 
+## [1.0.6] - 2026-11-30
+
+### ✨ Añadido
+- **Navegador de carpetas existentes en Google Drive**: El selector de *Carpeta base en Drive* en Ajustes ahora permite navegar jerárquicamente por cualquier carpeta existente de *Mi unidad* y unidades compartidas (`supportsAllDrives=true` + paginación completa + migas de pan), elegir cualquier carpeta abierta o subcarpeta con un toque y crear nuevas subcarpetas sin ofrecer nunca opciones de borrado.
+- **Permiso completo no destructivo de Google Drive**: Actualización del alcance OAuth a `https://www.googleapis.com/auth/drive` para poder listar, seleccionar y subir copias a carpetas preexistentes (sin usar nunca operaciones de borrado ni papelera).
+
+### 🎨 Mejorado
+- **Barra lateral compacta en modo horizontal**: Sustituido `NavigationRail` ancho por `CompactNavigationRail` (`64 dp` en móvil apaisado / `72 dp` en tablet) eliminando los márgenes dobles de ventana para aprovechar todo el ancho útil de la pantalla.
+
 ## [1.0.5] - 2026-11-30
 
 ### 🐛 Corregido
