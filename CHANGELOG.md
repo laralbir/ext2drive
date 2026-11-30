@@ -2,6 +2,15 @@
 
 Todos los cambios notables de **Ext2Drive** (`com.laralnet.ext2drive`) se documentan en este archivo siguiendo [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [Conventional Commits v1.0.0](https://www.conventionalcommits.org/en/v1.0.0/).
 
+## [1.0.4] - 2026-11-30
+
+### 🚀 Añadido y Mejorado
+- **Subida múltiple simultánea configurable**: Selector en *Ajustes → Subida simultánea de archivos* (`1`, `2`, `3`, `4` o `6` archivos en paralelo; `3` por defecto) con pool de workers en `BackupEngine`, `OkHttp` optimizado (`maxRequestsPerHost = 12`, buffer de 256 KB), SQLite en modo WAL e indicador en vivo de transferencias paralelas en *Inicio*, *Backup* (fijando los archivos activos arriba) y notificación.
+- **Abortado instantáneo con diálogo de confirmación**: Al pulsar *Abortar Backup* o *Cancelar*, se solicita confirmación antes de detener la operación y la cancelación cierra al instante las peticiones HTTP activas en curso, el stream de lectura y el escaneo sin esperas.
+
+### 🎨 Diseño
+- **Nuevo icono de la aplicación y splash**: Mantiene la tarjeta SD y la nube con flecha de subida eliminando el fondo circular azul en favor de un lienzo claro minimalista de alto contraste.
+
 ## [1.0.3] - 2026-11-30
 
 ### 🐛 Corregido
