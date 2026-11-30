@@ -235,6 +235,7 @@ fun Ext2DriveApp(
                                 onRefreshDriveFolders = viewModel::refreshDriveFolders,
                                 onNetworkPolicyChange = viewModel::updateNetworkPolicy,
                                 onBackupModeChange = viewModel::updateBackupMode,
+                                onMaxConcurrentUploadsChange = viewModel::updateMaxConcurrentUploads,
                                 onThemeModeChange = viewModel::updateThemeMode,
                                 onFontScaleChange = viewModel::updateFontScale,
                                 onAutoCheckUpdatesChange = viewModel::updateAutoCheckUpdates,

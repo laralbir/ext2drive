@@ -26,6 +26,9 @@ class Ext2DriveDatabaseHelper(context: Context) : SQLiteOpenHelper(
     null,
     DATABASE_VERSION,
 ) {
+    init {
+        setWriteAheadLoggingEnabled(true)
+    }
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             """

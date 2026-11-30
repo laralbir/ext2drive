@@ -44,6 +44,7 @@ class BackupForegroundService : LifecycleService() {
         when (intent?.action) {
             ACTION_ABORT_BACKUP -> {
                 container.backupEngine.abortBackup()
+                activeJob?.cancel()
                 return START_NOT_STICKY
             }
             ACTION_START_BACKUP -> {
@@ -82,6 +83,7 @@ class BackupForegroundService : LifecycleService() {
                             selectedRelativePaths = payload?.selectedRelativePaths?.toSet() ?: emptySet(),
                         ),
                         overrideOriginFolder = payload?.overrideOriginFolder,
+                        maxConcurrentUploads = settings.maxConcurrentUploads,
                     )
                     container.backupEngine.startBackup(device, config)
                 }

@@ -85,7 +85,11 @@ class BackupNotificationManager(private val context: Context) {
         val total = ByteFormatter.formatBytes(progress.totalBytes)
         val speed = ByteFormatter.formatSpeed(progress.speedBytesPerSecond)
         val eta = ByteFormatter.formatDuration(progress.estimatedRemainingSeconds)
-        val fileLabel = progress.currentFileName ?: "Sincronizando..."
+        val fileLabel = if (progress.activeUploadsCount > 1) {
+            "${progress.activeUploadsCount} archivos en paralelo"
+        } else {
+            progress.currentFileName ?: "Sincronizando..."
+        }
 
         val notification = NotificationCompat.Builder(context, CHANNEL_PROGRESS)
             .setSmallIcon(android.R.drawable.stat_sys_upload)

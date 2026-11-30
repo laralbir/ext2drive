@@ -483,6 +483,7 @@ class Ext2DriveViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun abortBackup() {
+        container.backupEngine.abortBackup()
         BackupForegroundService.abortBackup(app)
     }
 
@@ -720,6 +721,10 @@ class Ext2DriveViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun updateBackupMode(mode: BackupMode) {
         viewModelScope.launch { container.settingsRepository.updateBackupMode(mode) }
+    }
+
+    fun updateMaxConcurrentUploads(count: Int) {
+        viewModelScope.launch { container.settingsRepository.updateMaxConcurrentUploads(count) }
     }
 
     fun updateThemeMode(mode: ThemeMode) {
