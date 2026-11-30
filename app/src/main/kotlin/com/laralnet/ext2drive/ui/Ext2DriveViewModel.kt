@@ -17,6 +17,7 @@ import com.laralnet.ext2drive.data.update.ApkInstallLaunchResult
 import com.laralnet.ext2drive.data.update.UpdateCheckOutcome
 import com.laralnet.ext2drive.domain.AppEnvironment
 import com.laralnet.ext2drive.domain.ByteFormatter
+import com.laralnet.ext2drive.domain.DriveFolderNavigator
 import com.laralnet.ext2drive.domain.DriveHttpException
 import com.laralnet.ext2drive.domain.ExternalVolumePromptPolicy
 import com.laralnet.ext2drive.domain.model.AppUpdateState
@@ -100,9 +101,12 @@ data class Ext2DriveUiState(
     val logs: List<EventLogEntry> = emptyList(),
     val networkSummary: String = "Wi-Fi conectado",
     val driveFolders: List<DriveFolder> = emptyList(),
+    val driveFolderBreadcrumbs: List<DriveFolder> = listOf(DriveFolderNavigator.ROOT_FOLDER),
+    val driveCurrentBrowsePath: String = DriveFolderNavigator.ROOT_FOLDER.name,
     val isLoadingDriveFolders: Boolean = false,
     val isCreatingDriveFolder: Boolean = false,
     val driveFolderError: String? = null,
+    val driveFolderNeedsReauth: Boolean = false,
     val activeDemoProfile: DemoCardProfile? = null,
     val appEnvironment: AppEnvironment = AppEnvironment.PRODUCTION,
     val isDemoModeAllowed: Boolean = false,
@@ -150,6 +154,7 @@ class Ext2DriveViewModel(application: Application) : AndroidViewModel(applicatio
 
     private var didAutoCheckUpdatesThisSession = false
     private val volumePromptPolicy = ExternalVolumePromptPolicy()
+    private val driveNavigator = DriveFolderNavigator()
     private var scanJob: Job? = null
     private var usbProbeJob: Job? = null
 
@@ -632,72 +637,152 @@ class Ext2DriveViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    fun refreshDriveFolders() {
+    fun openDriveFolderBrowser() {
+        driveNavigator.resetToRoot()
+        syncNavigatorToUiState()
+        refreshDriveFolders("root")
+    }
+
+    fun enterDriveFolder(folder: DriveFolder) {
+        driveNavigator.enterFolder(folder)
+        syncNavigatorToUiState()
+        refreshDriveFolders(folder.id)
+    }
+
+    fun navigateDriveFolderUp() {
+        if (!driveNavigator.navigateUp()) return
+        syncNavigatorToUiState()
+        refreshDriveFolders(driveNavigator.currentFolder.id)
+    }
+
+    fun navigateDriveBreadcrumb(index: Int) {
+        driveNavigator.navigateToBreadcrumb(index)
+        syncNavigatorToUiState()
+        refreshDriveFolders(driveNavigator.currentFolder.id)
+    }
+
+    private fun syncNavigatorToUiState() {
+        _uiState.update {
+            it.copy(
+                driveFolderBreadcrumbs = driveNavigator.breadcrumbs,
+                driveCurrentBrowsePath = driveNavigator.currentDisplayPath,
+            )
+        }
+    }
+
+    fun refreshDriveFolders(parentId: String = driveNavigator.currentFolder.id) {
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoadingDriveFolders = true, driveFolderError = null) }
-            runCatching { container.driveClient.listFolders("root") }
+            _uiState.update {
+                it.copy(
+                    isLoadingDriveFolders = true,
+                    driveFolderError = null,
+                    driveFolderNeedsReauth = false,
+                )
+            }
+            runCatching { container.driveClient.listFolders(parentId) }
                 .onSuccess { folders ->
-                    Log.i("Ext2DriveDrive", "Listed ${folders.size} Drive root folders")
+                    Log.i("Ext2DriveDrive", "Listed ${folders.size} Drive folders under $parentId")
                     _uiState.update {
                         it.copy(
                             driveFolders = folders,
                             isLoadingDriveFolders = false,
                             driveFolderError = null,
+                            driveFolderNeedsReauth = false,
                         )
                     }
                 }
                 .onFailure { t ->
+                    val needsReauth = t is DriveHttpException && (t.statusCode == 401 || t.statusCode == 403)
                     val friendly = formatDriveFolderError(t)
-                    Log.w("Ext2DriveDrive", "Failed listing Drive folders: ${t.message}", t)
+                    Log.w("Ext2DriveDrive", "Failed listing Drive folders ($parentId): ${t.message}", t)
                     appendWarningLog("Google Drive", "No se pudieron listar carpetas", friendly)
                     _uiState.update {
                         it.copy(
                             isLoadingDriveFolders = false,
                             driveFolderError = friendly,
+                            driveFolderNeedsReauth = needsReauth,
                         )
                     }
                 }
         }
     }
 
-    fun selectDriveRootFolder(folder: DriveFolder) {
+    fun selectCurrentBrowseFolder(onSelected: () -> Unit = {}) {
+        val current = driveNavigator.currentFolder
+        val pathLabel = driveNavigator.currentDisplayPath
         viewModelScope.launch {
-            container.settingsRepository.updateRootFolder(folder.id, folder.name)
-            appendInfoLog("Google Drive", "Carpeta destino actualizada", folder.name)
+            container.settingsRepository.updateRootFolder(current.id, pathLabel)
+            appendInfoLog("Google Drive", "Carpeta destino actualizada", pathLabel)
+            _events.tryEmit(UiOneShotEvent.ShowMessage("Carpeta de backup: \"$pathLabel\"."))
+            onSelected()
         }
     }
 
-    fun createAndSelectDriveFolder(name: String, onSuccess: () -> Unit = {}) {
+    fun selectDriveRootFolder(folder: DriveFolder, onSelected: () -> Unit = {}) {
+        val pathLabel = driveNavigator.displayPathForChild(folder)
+        viewModelScope.launch {
+            container.settingsRepository.updateRootFolder(folder.id, pathLabel)
+            appendInfoLog("Google Drive", "Carpeta destino actualizada", pathLabel)
+            _events.tryEmit(UiOneShotEvent.ShowMessage("Carpeta de backup: \"$pathLabel\"."))
+            onSelected()
+        }
+    }
+
+    fun createAndSelectDriveFolder(
+        name: String,
+        selectAfterCreate: Boolean = true,
+        onSuccess: () -> Unit = {},
+    ) {
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return
+        val parent = driveNavigator.currentFolder
         viewModelScope.launch {
-            _uiState.update { it.copy(isCreatingDriveFolder = true, driveFolderError = null) }
+            _uiState.update {
+                it.copy(
+                    isCreatingDriveFolder = true,
+                    driveFolderError = null,
+                    driveFolderNeedsReauth = false,
+                )
+            }
             runCatching {
-                val created = container.driveClient.ensureFolderPath("root", trimmed)
-                container.settingsRepository.updateRootFolder(created.id, created.name)
-                val latestList = runCatching { container.driveClient.listFolders("root") }.getOrDefault(emptyList())
-                val merged = (listOf(created) + latestList).distinctBy { it.id }
-                created to merged
-            }.onSuccess { (created, merged) ->
-                Log.i("Ext2DriveDrive", "Created and selected Drive folder '${created.name}' (${created.id})")
-                appendInfoLog("Google Drive", "Carpeta creada en Drive", "${created.name} (${created.id})")
+                val created = container.driveClient.ensureFolderPath(parent.id, trimmed)
+                if (selectAfterCreate) {
+                    val pathLabel = driveNavigator.displayPathForChild(created)
+                    container.settingsRepository.updateRootFolder(created.id, pathLabel)
+                    created to pathLabel
+                } else {
+                    driveNavigator.enterFolder(created)
+                    created to driveNavigator.currentDisplayPath
+                }
+            }.onSuccess { (created, pathLabel) ->
+                Log.i("Ext2DriveDrive", "Created Drive folder '$pathLabel' (${created.id})")
+                appendInfoLog("Google Drive", "Carpeta creada en Drive", "$pathLabel (${created.id})")
+                syncNavigatorToUiState()
                 _uiState.update {
                     it.copy(
                         isCreatingDriveFolder = false,
-                        driveFolders = merged,
                         driveFolderError = null,
+                        driveFolderNeedsReauth = false,
                     )
                 }
-                _events.tryEmit(UiOneShotEvent.ShowMessage("Carpeta \"${created.name}\" creada y seleccionada en Drive."))
-                onSuccess()
+                refreshDriveFolders(driveNavigator.currentFolder.id)
+                val msg = if (selectAfterCreate) {
+                    "Carpeta \"$pathLabel\" creada y seleccionada."
+                } else {
+                    "Carpeta \"${created.name}\" creada."
+                }
+                _events.tryEmit(UiOneShotEvent.ShowMessage(msg))
+                if (selectAfterCreate) onSuccess()
             }.onFailure { t ->
+                val needsReauth = t is DriveHttpException && (t.statusCode == 401 || t.statusCode == 403)
                 val friendly = formatDriveFolderError(t)
-                Log.w("Ext2DriveDrive", "Failed creating Drive folder '$trimmed': ${t.message}", t)
+                Log.w("Ext2DriveDrive", "Failed creating Drive folder '$trimmed' under ${parent.id}: ${t.message}", t)
                 appendWarningLog("Google Drive", "Error creando carpeta '$trimmed'", friendly)
                 _uiState.update {
                     it.copy(
                         isCreatingDriveFolder = false,
                         driveFolderError = friendly,
+                        driveFolderNeedsReauth = needsReauth,
                     )
                 }
             }
@@ -707,8 +792,8 @@ class Ext2DriveViewModel(application: Application) : AndroidViewModel(applicatio
     private fun formatDriveFolderError(t: Throwable): String {
         return when (t) {
             is DriveHttpException -> when (t.statusCode) {
-                401 -> "Tu sesión de Google Drive ha caducado o no tiene token activo (HTTP 401). Pulsa «Elegir cuenta Google» para renovarla."
-                403 -> "Google Drive rechazó la operación (HTTP 403): ${t.responseBody.take(180)}"
+                401 -> "Sesión de Google Drive caducada o pendiente de permisos (HTTP 401). Pulsa «Autorizar Google Drive» para renovarla."
+                403 -> "Permisos insuficientes para listar todas las carpetas existentes (HTTP 403). Pulsa «Autorizar Google Drive» para conceder acceso."
                 else -> "Error HTTP ${t.statusCode} de Google Drive: ${t.responseBody.take(160)}"
             }
             else -> t.localizedMessage ?: "No se pudo comunicar con Google Drive."
