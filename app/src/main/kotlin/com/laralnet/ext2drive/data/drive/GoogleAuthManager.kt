@@ -26,7 +26,8 @@ sealed interface AuthRequestOutcome {
 
 /**
  * Manages Google Sign-In / Drive authorization via Google Play Services Identity AuthorizationClient
- * using the least-privilege `drive.file` scope, plus seamless fallback to Demo Mode.
+ * using the `drive` scope so existing folders in Google Drive can be browsed, selected, and written to
+ * non-destructively (no delete/trash calls).
  */
 class GoogleAuthManager(private val context: Context) {
 
@@ -52,7 +53,7 @@ class GoogleAuthManager(private val context: Context) {
 
         return suspendCancellableCoroutine { cont ->
             val authRequest = AuthorizationRequest.builder()
-                .setRequestedScopes(listOf(Scope(DRIVE_FILE_SCOPE)))
+                .setRequestedScopes(listOf(Scope(DRIVE_SCOPE)))
                 .build()
 
             Identity.getAuthorizationClient(context)
@@ -78,7 +79,7 @@ class GoogleAuthManager(private val context: Context) {
 
     suspend fun requestDriveAuthorization(): AuthRequestOutcome = suspendCancellableCoroutine { cont ->
         val authRequest = AuthorizationRequest.builder()
-            .setRequestedScopes(listOf(Scope(DRIVE_FILE_SCOPE)))
+            .setRequestedScopes(listOf(Scope(DRIVE_SCOPE)))
             .build()
 
         Identity.getAuthorizationClient(context)
@@ -150,7 +151,7 @@ class GoogleAuthManager(private val context: Context) {
     }
 
     companion object {
-        const val DRIVE_FILE_SCOPE = "https://www.googleapis.com/auth/drive.file"
+        const val DRIVE_SCOPE = "https://www.googleapis.com/auth/drive"
         private const val TOKEN_TTL_MS = 50L * 60L * 1000L
         private const val LOG_TAG = "Ext2DriveAuth"
     }

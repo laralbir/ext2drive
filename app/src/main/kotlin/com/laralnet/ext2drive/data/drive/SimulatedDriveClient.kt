@@ -17,7 +17,11 @@ class SimulatedDriveClient : DriveClient {
 
     private val folders = mutableListOf(
         DriveFolder("demo_root_backups", "Ext2Drive Backups", "root"),
+        DriveFolder("demo_sub_nikon", "nikon", "demo_root_backups"),
+        DriveFolder("demo_sub_gopro", "gopro", "demo_root_backups"),
         DriveFolder("demo_root_viajes", "Viajes 2026", "root"),
+        DriveFolder("demo_sub_asturias", "Asturias", "demo_root_viajes"),
+        DriveFolder("demo_sub_islandia", "Islandia", "demo_root_viajes"),
         DriveFolder("demo_root_proyectos", "Producción Audiovisual", "root"),
     )
 
