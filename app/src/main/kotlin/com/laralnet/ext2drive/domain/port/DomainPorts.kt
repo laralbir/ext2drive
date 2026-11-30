@@ -7,6 +7,7 @@ import com.laralnet.ext2drive.domain.model.EventLogEntry
 import com.laralnet.ext2drive.domain.model.ExternalStorageDevice
 import com.laralnet.ext2drive.domain.model.NetworkPolicy
 import com.laralnet.ext2drive.domain.model.OpenFileResult
+import com.laralnet.ext2drive.domain.model.ScanProgress
 import com.laralnet.ext2drive.domain.model.StorageFileItem
 import com.laralnet.ext2drive.domain.model.UploadedFileRecord
 import kotlinx.coroutines.flow.Flow
@@ -14,7 +15,10 @@ import kotlinx.coroutines.flow.Flow
 interface ExternalStorageRepository {
     val connectionEvents: Flow<Boolean>
     suspend fun getConnectedDevices(): List<ExternalStorageDevice>
-    suspend fun scanFiles(device: ExternalStorageDevice): List<StorageFileItem>
+    suspend fun scanFiles(
+        device: ExternalStorageDevice,
+        onProgress: (ScanProgress) -> Unit = {},
+    ): List<StorageFileItem>
     suspend fun isDeviceStillConnected(device: ExternalStorageDevice): Boolean
     suspend fun openFileStream(device: ExternalStorageDevice, item: StorageFileItem): OpenFileResult
 }

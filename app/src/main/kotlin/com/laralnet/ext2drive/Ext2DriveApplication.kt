@@ -13,6 +13,7 @@ import com.laralnet.ext2drive.data.local.SqliteUploadedFileStore
 import com.laralnet.ext2drive.data.network.NetworkMonitor
 import com.laralnet.ext2drive.data.preferences.SettingsRepository
 import com.laralnet.ext2drive.data.storage.CompositeExternalStorageRepository
+import com.laralnet.ext2drive.data.storage.RemovableVolumeObserver
 import com.laralnet.ext2drive.data.storage.SafExternalStorageRepository
 import com.laralnet.ext2drive.data.storage.SimulatedStorageRepository
 import com.laralnet.ext2drive.data.update.ApkInstaller
@@ -52,7 +53,8 @@ class AppContainer(application: Application) {
     val simulatedDriveClient = SimulatedDriveClient()
     val realDriveClient = GoogleDriveRestClient(
         httpClient = okHttpClient,
-        tokenProvider = { googleAuthManager.getCurrentToken() },
+        tokenProvider = { googleAuthManager.getOrRefreshAccessToken(forceRefresh = false) },
+        refreshTokenProvider = { googleAuthManager.getOrRefreshAccessToken(forceRefresh = true) },
     )
     val driveClient = DelegatingDriveClient(
         settingsRepository = settingsRepository,
@@ -62,12 +64,16 @@ class AppContainer(application: Application) {
     )
 
     val safStorageRepository = SafExternalStorageRepository(application, settingsRepository)
-    val simulatedStorageRepository = SimulatedStorageRepository()
+    val simulatedStorageRepository = SimulatedStorageRepository(scanStepDelayMillis = 35L)
     val storageRepository = CompositeExternalStorageRepository(
         safRepository = safStorageRepository,
         simulatedRepository = simulatedStorageRepository,
         settingsRepository = settingsRepository,
         demoModeAllowed = isDemoModeAllowed,
+    )
+    val removableVolumeObserver = RemovableVolumeObserver(
+        context = application,
+        onDisconnectCallback = { safStorageRepository.notifyExternalMediaChanged(connected = false) },
     )
 
     val cameraDetector = CameraDetector()
@@ -107,5 +113,6 @@ class Ext2DriveApplication : Application() {
         super.onCreate()
         container = AppContainer(this)
         container.notificationManager.ensureChannels()
+        container.removableVolumeObserver.start()
     }
 }

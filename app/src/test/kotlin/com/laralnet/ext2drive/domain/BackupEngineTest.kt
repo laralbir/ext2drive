@@ -13,6 +13,7 @@ import com.laralnet.ext2drive.domain.model.EventLogEntry
 import com.laralnet.ext2drive.domain.model.ExternalStorageDevice
 import com.laralnet.ext2drive.domain.model.NetworkPolicy
 import com.laralnet.ext2drive.domain.model.OpenFileResult
+import com.laralnet.ext2drive.domain.model.ScanProgress
 import com.laralnet.ext2drive.domain.model.StorageFileItem
 import com.laralnet.ext2drive.domain.model.UploadedFileRecord
 import com.laralnet.ext2drive.domain.port.CameraRuleStore
@@ -43,7 +44,13 @@ class BackupEngineTest {
     ) : ExternalStorageRepository {
         override val connectionEvents = MutableStateFlow(true)
         override suspend fun getConnectedDevices() = if (connected) listOf(device) else emptyList()
-        override suspend fun scanFiles(device: ExternalStorageDevice) = items
+        override suspend fun scanFiles(
+            device: ExternalStorageDevice,
+            onProgress: (ScanProgress) -> Unit,
+        ): List<StorageFileItem> {
+            onProgress(ScanProgress(deviceLabel = device.label, percentage = 100, filesFound = items.count { !it.isDirectory }))
+            return items
+        }
         override suspend fun isDeviceStillConnected(device: ExternalStorageDevice) = connected
         override suspend fun openFileStream(device: ExternalStorageDevice, item: StorageFileItem): OpenFileResult {
             if (!connected || failOnFile == item.name) {

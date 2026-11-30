@@ -13,6 +13,7 @@ import com.laralnet.ext2drive.R
 import com.laralnet.ext2drive.domain.ByteFormatter
 import com.laralnet.ext2drive.domain.model.BackupError
 import com.laralnet.ext2drive.domain.model.BackupProgress
+import com.laralnet.ext2drive.domain.model.ScanProgress
 
 class BackupNotificationManager(private val context: Context) {
 
@@ -55,6 +56,27 @@ class BackupNotificationManager(private val context: Context) {
                 abortPendingIntent(),
             )
             .build()
+    }
+
+    fun updateScanProgress(scanProgress: ScanProgress) {
+        ensureChannels()
+        val foundText = "${scanProgress.filesFound} archivos (${ByteFormatter.formatBytes(scanProgress.totalBytesFound)})"
+        val notification = NotificationCompat.Builder(context, CHANNEL_PROGRESS)
+            .setSmallIcon(android.R.drawable.stat_sys_upload)
+            .setContentTitle("Analizando ${scanProgress.deviceLabel} · ${scanProgress.percentage}%")
+            .setContentText(foundText)
+            .setSubText(scanProgress.currentPath.ifBlank { "Escaneando carpetas..." })
+            .setProgress(100, scanProgress.percentage, false)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(openAppIntent())
+            .addAction(
+                android.R.drawable.ic_menu_close_clear_cancel,
+                context.getString(R.string.notif_action_abort),
+                abortPendingIntent(),
+            )
+            .build()
+        manager.notify(NOTIFICATION_ID_PROGRESS, notification)
     }
 
     fun updateProgress(progress: BackupProgress) {

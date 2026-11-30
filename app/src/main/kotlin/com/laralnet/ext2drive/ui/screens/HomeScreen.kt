@@ -62,11 +62,11 @@ import com.laralnet.ext2drive.ui.AppDestination
 import com.laralnet.ext2drive.ui.Ext2DriveUiState
 import com.laralnet.ext2drive.ui.theme.CameraBrandBadge
 import com.laralnet.ext2drive.ui.theme.EmptyStateIllustration
+import com.laralnet.ext2drive.ui.theme.FolderScanProgressCard
 import com.laralnet.ext2drive.ui.theme.JetBrainsMonoFamily
 import com.laralnet.ext2drive.ui.theme.LocalSoftPalette
 import com.laralnet.ext2drive.ui.theme.OrbitalBackupSpinner
 import com.laralnet.ext2drive.ui.theme.SegmentedStorageBar
-import com.laralnet.ext2drive.ui.theme.ShimmerPlaceholder
 import com.laralnet.ext2drive.ui.theme.SoftCard
 import com.laralnet.ext2drive.ui.theme.SoftRadius
 import com.laralnet.ext2drive.ui.theme.StatusPill
@@ -434,11 +434,10 @@ private fun ExternalStorageHeroCard(
 
     SoftCard(modifier = modifier) {
         if (uiState.isScanningDevice) {
-            ShimmerPlaceholder(modifier = Modifier.fillMaxWidth().height(26.dp))
-            Spacer(Modifier.height(10.dp))
-            ShimmerPlaceholder(modifier = Modifier.fillMaxWidth().height(12.dp))
-            Spacer(Modifier.height(14.dp))
-            ShimmerPlaceholder(modifier = Modifier.fillMaxWidth().height(44.dp))
+            FolderScanProgressCard(
+                scanProgress = uiState.scanProgress,
+                fallbackLabel = device?.label ?: "almacenamiento externo",
+            )
             return@SoftCard
         }
 

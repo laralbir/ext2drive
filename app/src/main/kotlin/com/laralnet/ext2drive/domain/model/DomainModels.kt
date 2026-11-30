@@ -32,6 +32,26 @@ data class ExternalStorageDevice(
     val usedBytes: Long get() = (totalBytes - freeBytes).coerceAtLeast(0L)
 }
 
+data class ScanProgress(
+    val deviceLabel: String,
+    val percentage: Int = 0,
+    val filesFound: Int = 0,
+    val foldersScanned: Int = 0,
+    val totalFoldersDiscovered: Int = 1,
+    val totalBytesFound: Long = 0L,
+    val currentPath: String = "",
+) {
+    val fraction: Float get() = (percentage / 100f).coerceIn(0f, 1f)
+}
+
+data class DetectedRemovableVolume(
+    val id: String,
+    val label: String,
+    val uuid: String? = null,
+    val isAlreadyAuthorized: Boolean = false,
+    val matchedAuthorizedDeviceId: String? = null,
+)
+
 data class StorageFileItem(
     val id: String,
     val name: String,
@@ -291,7 +311,10 @@ sealed interface BackupError {
 
 sealed interface BackupState {
     data object Idle : BackupState
-    data class Scanning(val deviceLabel: String) : BackupState
+    data class Scanning(
+        val deviceLabel: String,
+        val scanProgress: ScanProgress? = null,
+    ) : BackupState
     data class AwaitingUnknownOrigin(
         val deviceLabel: String,
         val samplePaths: List<String>,

@@ -61,6 +61,7 @@ import com.laralnet.ext2drive.ui.AppDestination
 import com.laralnet.ext2drive.ui.Ext2DriveUiState
 import com.laralnet.ext2drive.ui.theme.CameraBrandBadge
 import com.laralnet.ext2drive.ui.theme.EmptyStateIllustration
+import com.laralnet.ext2drive.ui.theme.FolderScanProgressCard
 import com.laralnet.ext2drive.ui.theme.JetBrainsMonoFamily
 import com.laralnet.ext2drive.ui.theme.LocalSoftPalette
 import com.laralnet.ext2drive.ui.theme.OrbitalBackupSpinner
@@ -160,15 +161,13 @@ fun BackupScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 24.dp),
+                                .padding(vertical = 10.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
-                            OrbitalBackupSpinner(size = 56.dp)
-                            Text(
-                                text = "Analizando ${backupState.deviceLabel}",
-                                style = MaterialTheme.typography.titleLarge,
-                                color = palette.textPrimary,
+                            FolderScanProgressCard(
+                                scanProgress = backupState.scanProgress,
+                                fallbackLabel = backupState.deviceLabel,
                             )
                             Text(
                                 text = "Detectando cámara y comprobando qué archivos ya existen en Google Drive...",
