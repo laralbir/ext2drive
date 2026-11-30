@@ -97,7 +97,12 @@ class BackupForegroundService : LifecycleService() {
             container.backupEngine.state.collect { state ->
                 when (state) {
                     is BackupState.Scanning -> {
-                        notif.buildInitialNotification(state.deviceLabel)
+                        val sp = state.scanProgress
+                        if (sp != null) {
+                            notif.updateScanProgress(sp)
+                        } else {
+                            notif.buildInitialNotification(state.deviceLabel)
+                        }
                     }
                     is BackupState.Uploading -> {
                         notif.updateProgress(state.progress)

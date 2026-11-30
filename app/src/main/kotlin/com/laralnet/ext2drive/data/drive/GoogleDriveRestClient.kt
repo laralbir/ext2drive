@@ -38,7 +38,7 @@ private data class DriveFileDto(
 @Serializable
 private data class CreateFolderRequest(
     val name: String,
-    val mimeType: String = "application/vnd.google-apps.folder",
+    val mimeType: String,
     val parents: List<String>,
 )
 
@@ -55,16 +55,19 @@ private data class UploadMetadataRequest(
 class GoogleDriveRestClient(
     private val httpClient: OkHttpClient,
     private val tokenProvider: suspend () -> String?,
+    private val refreshTokenProvider: (suspend () -> String?)? = null,
     private val apiBaseUrl: String = "https://www.googleapis.com/drive/v3",
     private val uploadBaseUrl: String = "https://www.googleapis.com/upload/drive/v3",
 ) : DriveClient {
 
-    private val json = Json { ignoreUnknownKeys = true }
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 
     override suspend fun listFolders(parentFolderId: String): List<DriveFolder> = withContext(Dispatchers.IO) {
-        val token = requireToken()
-        val query = "'${escapeQuery(parentFolderId)}' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false"
+        val query = "'${escapeQuery(parentFolderId)}' in parents and mimeType = '$FOLDER_MIME_TYPE' and trashed = false"
         val url = "$apiBaseUrl/files".toHttpUrl().newBuilder()
             .addQueryParameter("q", query)
             .addQueryParameter("fields", "files(id,name,parents)")
@@ -72,13 +75,13 @@ class GoogleDriveRestClient(
             .addQueryParameter("pageSize", "100")
             .build()
 
-        val req = Request.Builder()
-            .url(url)
-            .header("Authorization", "Bearer $token")
-            .get()
-            .build()
-
-        val body = executeForBody(req)
+        val body = executeWithAuthRetry { token ->
+            Request.Builder()
+                .url(url)
+                .header("Authorization", "Bearer $token")
+                .get()
+                .build()
+        }
         val parsed = json.decodeFromString<DriveFileListResponse>(body)
         parsed.files.map { dto ->
             DriveFolder(
@@ -107,21 +110,20 @@ class GoogleDriveRestClient(
 
     override suspend fun listFilesInFolder(folderId: String): List<DriveFileMetadata> =
         withContext(Dispatchers.IO) {
-            val token = requireToken()
-            val query = "'${escapeQuery(folderId)}' in parents and mimeType != 'application/vnd.google-apps.folder' and trashed = false"
+            val query = "'${escapeQuery(folderId)}' in parents and mimeType != '$FOLDER_MIME_TYPE' and trashed = false"
             val url = "$apiBaseUrl/files".toHttpUrl().newBuilder()
                 .addQueryParameter("q", query)
                 .addQueryParameter("fields", "files(id,name,parents,size,md5Checksum,modifiedTime)")
                 .addQueryParameter("pageSize", "1000")
                 .build()
 
-            val req = Request.Builder()
-                .url(url)
-                .header("Authorization", "Bearer $token")
-                .get()
-                .build()
-
-            val body = executeForBody(req)
+            val body = executeWithAuthRetry { token ->
+                Request.Builder()
+                    .url(url)
+                    .header("Authorization", "Bearer $token")
+                    .get()
+                    .build()
+            }
             val parsed = json.decodeFromString<DriveFileListResponse>(body)
             parsed.files.map { it.toDomain(folderId) }
         }
@@ -135,7 +137,6 @@ class GoogleDriveRestClient(
         openStream: suspend () -> OpenFileResult,
         onBytesTransferred: (bytesSent: Long) -> Unit,
     ): DriveFileMetadata = withContext(Dispatchers.IO) {
-        val token = requireToken()
         val isOverwrite = !existingFileIdToOverwrite.isNullOrBlank()
         val initUrl = if (isOverwrite) {
             "$uploadBaseUrl/files/$existingFileIdToOverwrite?uploadType=resumable&fields=id,name,parents,size,md5Checksum,modifiedTime"
@@ -149,25 +150,19 @@ class GoogleDriveRestClient(
             json.encodeToString(UploadMetadataRequest(name = fileName, parents = listOf(folderId)))
         }
 
-        val initRequestBuilder = Request.Builder()
-            .url(initUrl)
-            .header("Authorization", "Bearer $token")
-            .header("X-Upload-Content-Type", mimeType)
-            .header("X-Upload-Content-Length", sizeBytes.toString())
+        val (sessionToken, uploadSessionUrl) = initUploadSessionWithRetry { token ->
+            val initBody = metadataPayload.toRequestBody(jsonMediaType)
+            val initRequestBuilder = Request.Builder()
+                .url(initUrl)
+                .header("Authorization", "Bearer $token")
+                .header("X-Upload-Content-Type", mimeType)
+                .header("X-Upload-Content-Length", sizeBytes.toString())
 
-        val initBody = metadataPayload.toRequestBody(jsonMediaType)
-        val initRequest = if (isOverwrite) {
-            initRequestBuilder.patch(initBody).build()
-        } else {
-            initRequestBuilder.post(initBody).build()
-        }
-
-        val uploadSessionUrl = httpClient.newCall(initRequest).execute().use { response ->
-            if (!response.isSuccessful) {
-                throw DriveHttpException(response.code, response.body?.string().orEmpty())
+            if (isOverwrite) {
+                initRequestBuilder.patch(initBody).build()
+            } else {
+                initRequestBuilder.post(initBody).build()
             }
-            response.header("Location")
-                ?: throw IOException("Missing Location header in Drive resumable upload session")
         }
 
         val opened = openStream()
@@ -193,7 +188,7 @@ class GoogleDriveRestClient(
 
         val putRequest = Request.Builder()
             .url(uploadSessionUrl)
-            .header("Authorization", "Bearer $token")
+            .header("Authorization", "Bearer $sessionToken")
             .put(streamingBody)
             .build()
 
@@ -203,37 +198,86 @@ class GoogleDriveRestClient(
     }
 
     private suspend fun findFolderByName(parentId: String, name: String): DriveFolder? {
-        val token = requireToken()
-        val query = "'${escapeQuery(parentId)}' in parents and name = '${escapeQuery(name)}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false"
+        val query = "'${escapeQuery(parentId)}' in parents and name = '${escapeQuery(name)}' and mimeType = '$FOLDER_MIME_TYPE' and trashed = false"
         val url = "$apiBaseUrl/files".toHttpUrl().newBuilder()
             .addQueryParameter("q", query)
             .addQueryParameter("fields", "files(id,name,parents)")
             .addQueryParameter("pageSize", "1")
             .build()
 
-        val req = Request.Builder()
-            .url(url)
-            .header("Authorization", "Bearer $token")
-            .get()
-            .build()
-
-        val body = executeForBody(req)
+        val body = executeWithAuthRetry { token ->
+            Request.Builder()
+                .url(url)
+                .header("Authorization", "Bearer $token")
+                .get()
+                .build()
+        }
         val parsed = json.decodeFromString<DriveFileListResponse>(body)
         return parsed.files.firstOrNull()?.let { DriveFolder(it.id, it.name, parentId) }
     }
 
     private suspend fun createFolder(parentId: String, name: String): DriveFolder {
-        val token = requireToken()
-        val payload = json.encodeToString(CreateFolderRequest(name = name, parents = listOf(parentId)))
-        val req = Request.Builder()
-            .url("$apiBaseUrl/files?fields=id,name,parents")
-            .header("Authorization", "Bearer $token")
-            .post(payload.toRequestBody(jsonMediaType))
-            .build()
-
-        val body = executeForBody(req)
+        val payload = json.encodeToString(
+            CreateFolderRequest(
+                name = name,
+                mimeType = FOLDER_MIME_TYPE,
+                parents = listOf(parentId),
+            ),
+        )
+        val body = executeWithAuthRetry { token ->
+            Request.Builder()
+                .url("$apiBaseUrl/files?fields=id,name,parents")
+                .header("Authorization", "Bearer $token")
+                .post(payload.toRequestBody(jsonMediaType))
+                .build()
+        }
         val dto = json.decodeFromString<DriveFileDto>(body)
         return DriveFolder(dto.id, dto.name, parentId)
+    }
+
+    private suspend fun executeWithAuthRetry(buildRequest: (token: String) -> Request): String {
+        val initialToken = tokenProvider() ?: refreshTokenProvider?.invoke()
+            ?: throw DriveHttpException(401, "Missing Google Drive OAuth token")
+        return try {
+            executeForBody(buildRequest(initialToken))
+        } catch (http: DriveHttpException) {
+            if (http.statusCode == 401 && refreshTokenProvider != null) {
+                val refreshed = refreshTokenProvider.invoke()
+                if (!refreshed.isNullOrBlank()) {
+                    return executeForBody(buildRequest(refreshed))
+                }
+            }
+            throw http
+        }
+    }
+
+    private suspend fun initUploadSessionWithRetry(
+        buildRequest: (token: String) -> Request,
+    ): Pair<String, String> {
+        val initialToken = tokenProvider() ?: refreshTokenProvider?.invoke()
+            ?: throw DriveHttpException(401, "Missing Google Drive OAuth token")
+
+        suspend fun attempt(token: String): String {
+            httpClient.newCall(buildRequest(token)).execute().use { response ->
+                if (!response.isSuccessful) {
+                    throw DriveHttpException(response.code, response.body?.string().orEmpty())
+                }
+                return response.header("Location")
+                    ?: throw IOException("Missing Location header in Drive resumable upload session")
+            }
+        }
+
+        return try {
+            initialToken to attempt(initialToken)
+        } catch (http: DriveHttpException) {
+            if (http.statusCode == 401 && refreshTokenProvider != null) {
+                val refreshed = refreshTokenProvider.invoke()
+                if (!refreshed.isNullOrBlank()) {
+                    return refreshed to attempt(refreshed)
+                }
+            }
+            throw http
+        }
     }
 
     private fun executeForBody(request: Request): String {
@@ -244,10 +288,6 @@ class GoogleDriveRestClient(
             }
             return rawBody
         }
-    }
-
-    private suspend fun requireToken(): String {
-        return tokenProvider() ?: throw DriveHttpException(401, "Missing Google Drive OAuth token")
     }
 
     private fun escapeQuery(value: String): String = value.replace("'", "\\'")
@@ -264,5 +304,9 @@ class GoogleDriveRestClient(
             md5Checksum = md5Checksum,
             modifiedTimeMillis = parsedModified,
         )
+    }
+
+    companion object {
+        const val FOLDER_MIME_TYPE = "application/vnd.google-apps.folder"
     }
 }

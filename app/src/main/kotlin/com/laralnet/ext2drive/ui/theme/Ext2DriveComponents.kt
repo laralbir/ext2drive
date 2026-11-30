@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.SdCard
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -54,9 +55,12 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.laralnet.ext2drive.domain.ByteFormatter
+import com.laralnet.ext2drive.domain.model.ScanProgress
 
 @Composable
 fun SoftCard(
@@ -511,6 +515,107 @@ fun Ext2DriveSplashOverlay(
                 Spacer(modifier = Modifier.height(22.dp))
                 SdToCloudLoader()
             }
+        }
+    }
+}
+
+@Composable
+fun FolderScanProgressCard(
+    scanProgress: ScanProgress?,
+    fallbackLabel: String,
+    modifier: Modifier = Modifier,
+) {
+    val palette = LocalSoftPalette.current
+    val progress = scanProgress ?: ScanProgress(deviceLabel = fallbackLabel, percentage = 0)
+    val animatedFraction by animateFloatAsState(
+        targetValue = progress.fraction,
+        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        label = "scanFraction",
+    )
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            OrbitalBackupSpinner(size = 42.dp)
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Analizando ${progress.deviceLabel}",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = palette.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = if (progress.currentPath.isNotBlank()) {
+                        "Leyendo: ${progress.currentPath}"
+                    } else {
+                        "Explorando carpetas y clasificando archivos..."
+                    },
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
+                    color = palette.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Text(
+                text = "${progress.percentage}%",
+                style = MaterialTheme.typography.headlineMedium.copy(
+                    fontFamily = JetBrainsMonoFamily,
+                    fontFeatureSettings = "tnum",
+                    fontWeight = FontWeight.Bold,
+                ),
+                color = palette.primary,
+            )
+        }
+
+        if (progress.percentage == 0 && progress.filesFound == 0 && progress.foldersScanned == 0) {
+            LinearProgressIndicator(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(8.dp)
+                    .clip(RoundedCornerShape(SoftRadius.Pill)),
+                color = palette.primary,
+                trackColor = palette.surfaceWell,
+                strokeCap = StrokeCap.Round,
+            )
+        } else {
+            LinearProgressIndicator(
+                progress = { animatedFraction },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(8.dp)
+                    .clip(RoundedCornerShape(SoftRadius.Pill)),
+                color = palette.primary,
+                trackColor = palette.surfaceWell,
+                strokeCap = StrokeCap.Round,
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            StatusPill(
+                text = "${progress.filesFound} archivos",
+                containerColor = palette.primaryContainer,
+                contentColor = palette.primary,
+            )
+            StatusPill(
+                text = ByteFormatter.formatBytes(progress.totalBytesFound),
+                containerColor = palette.tealContainer,
+                contentColor = palette.teal,
+            )
+            StatusPill(
+                text = "${progress.foldersScanned}/${progress.totalFoldersDiscovered} carpetas",
+                containerColor = palette.surfaceWell,
+                contentColor = palette.textSecondary,
+            )
         }
     }
 }

@@ -2,6 +2,16 @@
 
 Todos los cambios notables de **Ext2Drive** (`com.laralnet.ext2drive`) se documentan en este archivo siguiendo [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [Conventional Commits v1.0.0](https://www.conventionalcommits.org/en/v1.0.0/).
 
+## [1.0.3] - 2026-11-30
+
+### 🐛 Corregido
+- **Creación de carpetas en Google Drive**: Se fuerza la serialización explícita de `mimeType = "application/vnd.google-apps.folder"` al crear la carpeta destino en Google Drive (hasta ahora `kotlinx.serialization` omitía el valor por defecto y Drive creaba un archivo vacío en lugar de una carpeta).
+- **Refresco silencioso de sesión OAuth y diagnóstico visible**: Si el token de Google Drive caduca o se reinicia la app, el cliente solicita automáticamente un nuevo token en segundo plano y reintenta ante `HTTP 401`, mostrando además el progreso y cualquier error real dentro del diálogo de carpetas de Ajustes.
+
+### ✨ Añadido
+- **Progreso real y porcentaje al analizar carpetas**: El recorrido de carpetas externas (SAF y backups) muestra en tiempo real el porcentaje (`0%–100%`), barra de progreso, ruta actual analizada, archivos encontrados y volumen acumulado en Inicio, Explorador, Backup y la notificación en segundo plano.
+- **Detección automática de almacenamiento externo (USB OTG / SD)**: Al conectar una tarjeta SD o unidad USB OTG se detecta dinámicamente el volumen montado y se pregunta al usuario si desea seleccionarlo para analizarlo y respaldarlo, abriendo el selector de Android directamente sobre esa unidad.
+
 ## [1.0.2] - 2026-11-29
 
 ### 🔒 Seguridad y Entornos

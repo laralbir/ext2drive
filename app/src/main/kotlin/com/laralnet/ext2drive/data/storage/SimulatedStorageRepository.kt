@@ -1,10 +1,13 @@
 package com.laralnet.ext2drive.data.storage
 
+import com.laralnet.ext2drive.domain.ScanProgressTracker
 import com.laralnet.ext2drive.domain.model.ExternalStorageDevice
 import com.laralnet.ext2drive.domain.model.FileCategory
 import com.laralnet.ext2drive.domain.model.OpenFileResult
+import com.laralnet.ext2drive.domain.model.ScanProgress
 import com.laralnet.ext2drive.domain.model.StorageFileItem
 import com.laralnet.ext2drive.domain.port.ExternalStorageRepository
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -22,7 +25,9 @@ enum class DemoCardProfile(val title: String, val subtitle: String) {
  * Simulated external storage repository enabling realistic demos and QA testing on emulators
  * or devices without an OTG card reader attached.
  */
-class SimulatedStorageRepository : ExternalStorageRepository {
+class SimulatedStorageRepository(
+    private val scanStepDelayMillis: Long = 0L,
+) : ExternalStorageRepository {
 
     private val _connectionEvents = MutableSharedFlow<Boolean>(extraBufferCapacity = 8)
     override val connectionEvents: Flow<Boolean> = _connectionEvents.asSharedFlow()
@@ -61,10 +66,33 @@ class SimulatedStorageRepository : ExternalStorageRepository {
         return listOf(buildDevice(profile))
     }
 
-    override suspend fun scanFiles(device: ExternalStorageDevice): List<StorageFileItem> {
+    override suspend fun scanFiles(
+        device: ExternalStorageDevice,
+        onProgress: (ScanProgress) -> Unit,
+    ): List<StorageFileItem> {
         if (!connected) return emptyList()
         val profile = activeProfile ?: return emptyList()
-        return buildItems(profile, modifiedBoostBytes)
+        val items = buildItems(profile, modifiedBoostBytes)
+        val tracker = ScanProgressTracker(device.label)
+        onProgress(tracker.snapshot())
+
+        val parentGroups = items.groupBy { it.parentPath }
+        val dirs = listOf("") + items.filter { it.isDirectory }.map { it.relativePath }
+        for (dirPath in dirs) {
+            val children = parentGroups[dirPath].orEmpty()
+            val childDirs = children.count { it.isDirectory }
+            val childFiles = children.count { !it.isDirectory }
+            onProgress(tracker.onDirectoryListed(dirPath, childDirs, childFiles))
+            for (child in children) {
+                if (!child.isDirectory) {
+                    if (scanStepDelayMillis > 0L) delay(scanStepDelayMillis)
+                    onProgress(tracker.onFileDiscovered(child.relativePath, child.sizeBytes))
+                }
+            }
+            onProgress(tracker.onDirectoryCompleted(dirPath))
+        }
+        onProgress(tracker.finish())
+        return items
     }
 
     override suspend fun isDeviceStillConnected(device: ExternalStorageDevice): Boolean {

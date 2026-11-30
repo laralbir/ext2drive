@@ -68,7 +68,7 @@ fun SettingsScreen(
     onConnectGoogleDrive: () -> Unit,
     onEnableDemoAccount: () -> Unit,
     onSelectDriveFolder: (DriveFolder) -> Unit,
-    onCreateDriveFolder: (String) -> Unit,
+    onCreateDriveFolder: (String, () -> Unit) -> Unit,
     onRefreshDriveFolders: () -> Unit,
     onNetworkPolicyChange: (NetworkPolicy) -> Unit,
     onBackupModeChange: (BackupMode) -> Unit,
@@ -520,12 +520,17 @@ fun SettingsScreen(
         DriveFolderPickerDialog(
             folders = uiState.driveFolders,
             selectedFolderId = uiState.settings.rootDriveFolderId,
+            isLoading = uiState.isLoadingDriveFolders,
+            isCreating = uiState.isCreatingDriveFolder,
+            errorMessage = uiState.driveFolderError,
             onDismiss = { showFolderDialog = false },
             onSelect = {
                 onSelectDriveFolder(it)
                 showFolderDialog = false
             },
-            onCreateFolder = onCreateDriveFolder,
+            onCreateFolder = { name ->
+                onCreateDriveFolder(name) { showFolderDialog = false }
+            },
         )
     }
 }
@@ -559,6 +564,9 @@ private fun SettingsNavRow(
 private fun DriveFolderPickerDialog(
     folders: List<DriveFolder>,
     selectedFolderId: String,
+    isLoading: Boolean,
+    isCreating: Boolean,
+    errorMessage: String?,
     onDismiss: () -> Unit,
     onSelect: (DriveFolder) -> Unit,
     onCreateFolder: (String) -> Unit,
@@ -572,6 +580,23 @@ private fun DriveFolderPickerDialog(
         title = { Text("Carpeta de destino en Drive") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (isLoading || isCreating) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+                if (!errorMessage.isNullOrBlank()) {
+                    Text(
+                        text = errorMessage,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = palette.coral,
+                    )
+                }
+                if (folders.isEmpty() && !isLoading) {
+                    Text(
+                        text = "Con el permiso seguro drive.file solo aparecen carpetas creadas por Ext2Drive. Escribe un nombre abajo para crearla en tu unidad.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = palette.textSecondary,
+                    )
+                }
                 folders.forEach { folder ->
                     Row(
                         modifier = Modifier
@@ -595,20 +620,24 @@ private fun DriveFolderPickerDialog(
                     onValueChange = { newFolderName = it },
                     label = { Text("Crear nueva carpeta") },
                     singleLine = true,
+                    enabled = !isCreating,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Button(
                     onClick = {
-                        onCreateFolder(newFolderName)
-                        newFolderName = ""
+                        val candidate = newFolderName.trim()
+                        if (candidate.isNotEmpty()) {
+                            onCreateFolder(candidate)
+                            newFolderName = ""
+                        }
                     },
-                    enabled = newFolderName.isNotBlank(),
+                    enabled = newFolderName.isNotBlank() && !isCreating,
                     shape = RoundedCornerShape(SoftRadius.Pill),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Icon(Icons.Rounded.CreateNewFolder, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
-                    Text("Crear y seleccionar")
+                    Text(if (isCreating) "Creando carpeta..." else "Crear y seleccionar")
                 }
             }
         },

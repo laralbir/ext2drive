@@ -64,6 +64,7 @@ import com.laralnet.ext2drive.domain.model.StorageFileItem
 import com.laralnet.ext2drive.ui.Ext2DriveUiState
 import com.laralnet.ext2drive.ui.FileSyncBadge
 import com.laralnet.ext2drive.ui.theme.EmptyStateIllustration
+import com.laralnet.ext2drive.ui.theme.FolderScanProgressCard
 import com.laralnet.ext2drive.ui.theme.JetBrainsMonoFamily
 import com.laralnet.ext2drive.ui.theme.LocalSoftPalette
 import com.laralnet.ext2drive.ui.theme.SoftCard
@@ -86,6 +87,24 @@ fun ExplorerScreen(
 ) {
     val palette = LocalSoftPalette.current
     val device = uiState.activeDevice
+
+    if (uiState.isScanningDevice) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(palette.canvas)
+                .padding(horizontal = 20.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            SoftCard {
+                FolderScanProgressCard(
+                    scanProgress = uiState.scanProgress,
+                    fallbackLabel = device?.label ?: "almacenamiento externo",
+                )
+            }
+        }
+        return
+    }
 
     if (device == null) {
         Box(
