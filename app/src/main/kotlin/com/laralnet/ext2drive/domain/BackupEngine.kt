@@ -17,6 +17,7 @@ import com.laralnet.ext2drive.domain.model.LogLevel
 import com.laralnet.ext2drive.domain.model.PlannedAction
 import com.laralnet.ext2drive.domain.model.ScanProgress
 import com.laralnet.ext2drive.domain.model.StorageFileItem
+import com.laralnet.ext2drive.domain.model.UploadConcurrency
 import com.laralnet.ext2drive.domain.model.UploadedFileRecord
 import com.laralnet.ext2drive.domain.port.CameraRuleStore
 import com.laralnet.ext2drive.domain.port.DriveClient
@@ -26,14 +27,20 @@ import com.laralnet.ext2drive.domain.port.NetworkStatusProvider
 import com.laralnet.ext2drive.domain.port.UploadedFileStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 data class UnknownOriginDecision(
     val folderName: String,
@@ -63,6 +70,14 @@ class BackupEngine(
     val state: StateFlow<BackupState> = _state.asStateFlow()
 
     private val abortRequested = AtomicBoolean(false)
+    private val userAborted = AtomicBoolean(false)
+    private val conflictMutex = Mutex()
+    @Volatile
+    private var activeScanJob: Job? = null
+    @Volatile
+    private var activeWorkersJob: Job? = null
+    @Volatile
+    private var lastProgressSnapshot: BackupProgress = BackupProgress()
     private var pendingOriginDeferred: CompletableDeferred<UnknownOriginDecision?>? = null
     private var pendingConflictDeferred: CompletableDeferred<ConflictResolution?>? = null
 
@@ -78,9 +93,20 @@ class BackupEngine(
     }
 
     fun abortBackup() {
+        userAborted.set(true)
         abortRequested.set(true)
         pendingOriginDeferred?.complete(null)
         pendingConflictDeferred?.complete(null)
+        activeScanJob?.cancel()
+        activeWorkersJob?.cancel()
+
+        when (val current = _state.value) {
+            is BackupState.Scanning -> _state.value = BackupState.Aborted(lastProgressSnapshot)
+            is BackupState.Uploading -> _state.value = BackupState.Aborted(current.progress)
+            is BackupState.AwaitingConflictResolution -> _state.value = BackupState.Aborted(current.progress)
+            is BackupState.AwaitingUnknownOrigin -> _state.value = BackupState.Aborted(lastProgressSnapshot)
+            else -> Unit
+        }
     }
 
     fun resetToIdle() {
@@ -91,8 +117,10 @@ class BackupEngine(
 
     suspend fun startBackup(device: ExternalStorageDevice, config: BackupConfig) {
         abortRequested.set(false)
-        conflictResolver.reset()
+        userAborted.set(false)
         var currentProgress = BackupProgress()
+        lastProgressSnapshot = currentProgress
+        conflictResolver.reset()
 
         try {
             if (!networkStatusProvider.isNetworkAllowed(config.networkPolicy)) {
@@ -109,11 +137,40 @@ class BackupEngine(
                 return
             }
 
+            val concurrency = UploadConcurrency.clamp(config.maxConcurrentUploads)
             _state.value = BackupState.Scanning(device.label, ScanProgress(deviceLabel = device.label, percentage = 0))
-            logInfo("Backup", "Escaneando ${device.label}", "Política de red: ${config.networkPolicy.label}")
+            logInfo(
+                "Backup",
+                "Escaneando ${device.label}",
+                "Política de red: ${config.networkPolicy.label} · Subidas en paralelo: $concurrency",
+            )
 
-            val allItems = storageRepository.scanFiles(device) { scanProgress ->
-                _state.value = BackupState.Scanning(device.label, scanProgress)
+            val allItems = try {
+                coroutineScope {
+                    val scanDeferred = async {
+                        storageRepository.scanFiles(device) { scanProgress ->
+                            if (!abortRequested.get()) {
+                                _state.value = BackupState.Scanning(device.label, scanProgress)
+                            }
+                        }
+                    }
+                    activeScanJob = scanDeferred
+                    try {
+                        scanDeferred.await()
+                    } finally {
+                        activeScanJob = null
+                    }
+                }
+            } catch (cancel: CancellationException) {
+                if (abortRequested.get() || userAborted.get()) {
+                    _state.value = BackupState.Aborted(currentProgress)
+                    return
+                }
+                throw cancel
+            }
+            if (abortRequested.get()) {
+                _state.value = BackupState.Aborted(currentProgress)
+                return
             }
             val rules = cameraRuleStore.getRules()
             val originFolder = resolveOriginFolder(device, allItems, rules, config)
@@ -160,6 +217,8 @@ class BackupEngine(
                 totalBytes = plan.totalUploadBytes,
                 uploadedBytes = 0L,
                 currentOriginFolder = originFolder,
+                activeUploadsCount = 0,
+                maxConcurrentUploads = concurrency,
                 queue = queueItems.toList(),
             )
 
@@ -172,147 +231,239 @@ class BackupEngine(
             telemetryCalculator.reset(plan.totalUploadBytes)
             _state.value = BackupState.Uploading(currentProgress)
 
+            val progressLock = Any()
+            val reservedRenameTargets = mutableSetOf<String>()
+            val inFlightBytesByIndex = mutableMapOf<Int, Long>()
+            val activeFilesByIndex = mutableMapOf<Int, String>()
             var committedBytes = 0L
             var completedCount = 0
             var skippedCount = plan.skippedAlreadyUploadedCount
+            var totalUploadBytes = plan.totalUploadBytes
+            var lastEmitMillis = 0L
+
+            fun buildAndPublishUploadingStateLocked(force: Boolean = false) {
+                val now = System.currentTimeMillis()
+                val totalNow = (committedBytes + inFlightBytesByIndex.values.sum()).coerceAtMost(totalUploadBytes)
+                val telemetry = telemetryCalculator.update(totalNow)
+                val activeName = activeFilesByIndex.values.firstOrNull() ?: currentProgress.currentFileName
+                val activeRelPath = activeFilesByIndex.keys.firstOrNull()?.let { queueItems[it].relativePath }
+                    ?: currentProgress.currentFileRelativePath
+                currentProgress = currentProgress.copy(
+                    completedFiles = completedCount,
+                    skippedFiles = skippedCount,
+                    totalBytes = totalUploadBytes,
+                    uploadedBytes = totalNow,
+                    speedBytesPerSecond = telemetry.speedBytesPerSecond,
+                    estimatedRemainingSeconds = telemetry.estimatedRemainingSeconds,
+                    currentFileName = activeName,
+                    currentFileRelativePath = activeRelPath,
+                    activeUploadsCount = activeFilesByIndex.size,
+                    maxConcurrentUploads = concurrency,
+                    queue = queueItems.toList(),
+                )
+                lastProgressSnapshot = currentProgress
+                if (force || now - lastEmitMillis >= 50L) {
+                    lastEmitMillis = now
+                    if (!abortRequested.get()) {
+                        _state.value = BackupState.Uploading(currentProgress)
+                    }
+                }
+            }
+
+            val runnableIndices = plan.tasks.indices.filter {
+                plan.tasks[it].action != PlannedAction.SKIP_ALREADY_UPLOADED
+            }
+            val nextTaskPointer = AtomicInteger(0)
+            val firstFatalError = AtomicReference<Throwable?>(null)
 
             coroutineScope {
+                val workersJob = launch {
+                    val workerCount = minOf(concurrency, runnableIndices.size.coerceAtLeast(1))
+                    repeat(workerCount) {
+                        launch {
+                            while (!abortRequested.get()) {
+                                val pointer = nextTaskPointer.getAndIncrement()
+                                if (pointer >= runnableIndices.size) break
+                                val index = runnableIndices[pointer]
+                                val task = plan.tasks[index]
+
+                                try {
+                                    if (!storageRepository.isDeviceStillConnected(device)) {
+                                        throw java.io.IOException("USB storage detached during queue")
+                                    }
+
+                                    var targetFileName = task.file.name
+                                    var overwriteId: String? = null
+                                    var skipThisTask = false
+
+                                    if (task.action == PlannedAction.CONFLICT) {
+                                        conflictMutex.withLock {
+                                            if (abortRequested.get()) {
+                                                skipThisTask = true
+                                            } else {
+                                                val conflict = ConflictItem(
+                                                    localFile = task.file,
+                                                    existingRemote = task.existingRemote,
+                                                    localRecord = task.localRecord,
+                                                    reason = task.conflictReason ?: "Archivo modificado",
+                                                )
+                                                val snapshotForPrompt = synchronized(progressLock) { currentProgress }
+                                                val decision = resolveConflict(conflict, snapshotForPrompt)
+                                                if (decision == null) {
+                                                    abortRequested.set(true)
+                                                    skipThisTask = true
+                                                } else {
+                                                    when (decision) {
+                                                        ConflictAction.SKIP -> {
+                                                            skipThisTask = true
+                                                            synchronized(progressLock) {
+                                                                skippedCount++
+                                                                queueItems[index] = queueItems[index].copy(
+                                                                    status = FileQueueStatus.SKIPPED,
+                                                                    note = "Omitido por conflicto",
+                                                                )
+                                                                totalUploadBytes = (totalUploadBytes - task.file.sizeBytes)
+                                                                    .coerceAtLeast(committedBytes)
+                                                                buildAndPublishUploadingStateLocked(force = true)
+                                                            }
+                                                        }
+                                                        ConflictAction.OVERWRITE -> {
+                                                            overwriteId = task.existingRemote?.id
+                                                        }
+                                                        ConflictAction.RENAME -> {
+                                                            synchronized(progressLock) {
+                                                                val existingNames = remoteFiles.map { it.name }.toSet() + reservedRenameTargets
+                                                                targetFileName = conflictResolver.buildUniqueRename(task.file.name, existingNames)
+                                                                reservedRenameTargets.add(targetFileName)
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    if (skipThisTask || abortRequested.get()) {
+                                        if (abortRequested.get()) break else continue
+                                    }
+
+                                    synchronized(progressLock) {
+                                        activeFilesByIndex[index] = targetFileName
+                                        inFlightBytesByIndex[index] = 0L
+                                        queueItems[index] = queueItems[index].copy(
+                                            status = FileQueueStatus.UPLOADING,
+                                            note = if (overwriteId != null) {
+                                                "Sobreescribiendo"
+                                            } else if (targetFileName != task.file.name) {
+                                                "Renombrado: $targetFileName"
+                                            } else {
+                                                null
+                                            },
+                                        )
+                                        buildAndPublishUploadingStateLocked(force = true)
+                                    }
+
+                                    val uploadedMeta = uploadWithRetries(
+                                        device = device,
+                                        item = task.file,
+                                        targetFolderId = targetDriveFolder.id,
+                                        targetFileName = targetFileName,
+                                        overwriteId = overwriteId,
+                                    ) { bytesSentForFile ->
+                                        synchronized(progressLock) {
+                                            inFlightBytesByIndex[index] = bytesSentForFile
+                                            queueItems[index] = queueItems[index].copy(
+                                                transferredBytes = bytesSentForFile,
+                                                status = FileQueueStatus.UPLOADING,
+                                            )
+                                            buildAndPublishUploadingStateLocked(
+                                                force = bytesSentForFile >= task.file.sizeBytes,
+                                            )
+                                        }
+                                    }
+
+                                    uploadedFileStore.saveRecord(
+                                        UploadedFileRecord(
+                                            id = UUID.randomUUID().toString(),
+                                            localRelativePath = task.file.relativePath,
+                                            cameraOrigin = originFolder,
+                                            driveFileId = uploadedMeta.id,
+                                            driveFolderId = targetDriveFolder.id,
+                                            fileSizeBytes = task.file.sizeBytes,
+                                            lastModifiedMillis = task.file.lastModifiedMillis,
+                                            md5Checksum = uploadedMeta.md5Checksum ?: task.file.md5Checksum,
+                                            uploadedAtMillis = System.currentTimeMillis(),
+                                        ),
+                                    )
+
+                                    synchronized(progressLock) {
+                                        inFlightBytesByIndex.remove(index)
+                                        activeFilesByIndex.remove(index)
+                                        reservedRenameTargets.remove(targetFileName)
+                                        remoteFiles.removeAll { it.id == uploadedMeta.id }
+                                        remoteFiles.add(uploadedMeta)
+
+                                        committedBytes += task.file.sizeBytes
+                                        completedCount++
+                                        queueItems[index] = queueItems[index].copy(
+                                            transferredBytes = task.file.sizeBytes,
+                                            status = FileQueueStatus.COMPLETED,
+                                            note = "Completado",
+                                        )
+                                        buildAndPublishUploadingStateLocked(force = true)
+                                    }
+                                } catch (cancel: CancellationException) {
+                                    throw cancel
+                                } catch (t: Throwable) {
+                                    synchronized(progressLock) {
+                                        inFlightBytesByIndex.remove(index)
+                                        activeFilesByIndex.remove(index)
+                                        queueItems[index] = queueItems[index].copy(
+                                            status = FileQueueStatus.FAILED,
+                                            note = "Error",
+                                        )
+                                        buildAndPublishUploadingStateLocked(force = true)
+                                    }
+                                    firstFatalError.compareAndSet(null, t)
+                                    abortRequested.set(true)
+                                    activeWorkersJob?.cancel()
+                                    throw CancellationException("Fatal upload failure", t)
+                                }
+                            }
+                        }
+                    }
+                }
+                activeWorkersJob = workersJob
+
                 val disconnectMonitor = launch {
                     storageRepository.connectionEvents.collect { connected ->
                         if (!connected) {
                             abortRequested.set(true)
+                            workersJob.cancel()
                         }
                     }
                 }
 
                 try {
-                    for ((index, task) in plan.tasks.withIndex()) {
-                        if (abortRequested.get()) break
-                        if (task.action == PlannedAction.SKIP_ALREADY_UPLOADED) continue
-
-                        if (!storageRepository.isDeviceStillConnected(device)) {
-                            throw java.io.IOException("USB storage detached during queue")
-                        }
-
-                        var targetFileName = task.file.name
-                        var overwriteId: String? = null
-
-                        if (task.action == PlannedAction.CONFLICT) {
-                            val conflict = ConflictItem(
-                                localFile = task.file,
-                                existingRemote = task.existingRemote,
-                                localRecord = task.localRecord,
-                                reason = task.conflictReason ?: "Archivo modificado",
-                            )
-                            val decision = resolveConflict(conflict, currentProgress)
-                                ?: break
-
-                            when (decision) {
-                                ConflictAction.SKIP -> {
-                                    skippedCount++
-                                    queueItems[index] = queueItems[index].copy(
-                                        status = FileQueueStatus.SKIPPED,
-                                        note = "Omitido por conflicto",
-                                    )
-                                    val newTotalBytes = (currentProgress.totalBytes - task.file.sizeBytes).coerceAtLeast(committedBytes)
-                                    currentProgress = currentProgress.copy(
-                                        skippedFiles = skippedCount,
-                                        totalBytes = newTotalBytes,
-                                        queue = queueItems.toList(),
-                                    )
-                                    _state.value = BackupState.Uploading(currentProgress)
-                                    continue
-                                }
-                                ConflictAction.OVERWRITE -> {
-                                    overwriteId = task.existingRemote?.id
-                                }
-                                ConflictAction.RENAME -> {
-                                    val existingNames = remoteFiles.map { it.name }.toSet()
-                                    targetFileName = conflictResolver.buildUniqueRename(task.file.name, existingNames)
-                                }
-                            }
-                        }
-
-                        queueItems[index] = queueItems[index].copy(
-                            status = FileQueueStatus.UPLOADING,
-                            note = if (overwriteId != null) "Sobreescribiendo" else if (targetFileName != task.file.name) "Renombrado: $targetFileName" else null,
-                        )
-                        currentProgress = currentProgress.copy(
-                            currentFileName = targetFileName,
-                            currentFileRelativePath = task.file.relativePath,
-                            queue = queueItems.toList(),
-                        )
-                        _state.value = BackupState.Uploading(currentProgress)
-
-                        val uploadedMeta = uploadWithRetries(
-                            device = device,
-                            item = task.file,
-                            targetFolderId = targetDriveFolder.id,
-                            targetFileName = targetFileName,
-                            overwriteId = overwriteId,
-                        ) { bytesSentForFile ->
-                            val totalNow = (committedBytes + bytesSentForFile).coerceAtMost(currentProgress.totalBytes)
-                            val telemetry = telemetryCalculator.update(totalNow)
-                            queueItems[index] = queueItems[index].copy(
-                                transferredBytes = bytesSentForFile,
-                                status = FileQueueStatus.UPLOADING,
-                            )
-                            currentProgress = currentProgress.copy(
-                                uploadedBytes = totalNow,
-                                speedBytesPerSecond = telemetry.speedBytesPerSecond,
-                                estimatedRemainingSeconds = telemetry.estimatedRemainingSeconds,
-                                queue = queueItems.toList(),
-                            )
-                            _state.value = BackupState.Uploading(currentProgress)
-                        }
-
-                        committedBytes += task.file.sizeBytes
-                        completedCount++
-                        remoteFiles.removeAll { it.id == uploadedMeta.id }
-                        remoteFiles.add(uploadedMeta)
-
-                        uploadedFileStore.saveRecord(
-                            UploadedFileRecord(
-                                id = UUID.randomUUID().toString(),
-                                localRelativePath = task.file.relativePath,
-                                cameraOrigin = originFolder,
-                                driveFileId = uploadedMeta.id,
-                                driveFolderId = targetDriveFolder.id,
-                                fileSizeBytes = task.file.sizeBytes,
-                                lastModifiedMillis = task.file.lastModifiedMillis,
-                                md5Checksum = uploadedMeta.md5Checksum ?: task.file.md5Checksum,
-                                uploadedAtMillis = System.currentTimeMillis(),
-                            ),
-                        )
-
-                        val telemetry = telemetryCalculator.update(committedBytes)
-                        queueItems[index] = queueItems[index].copy(
-                            transferredBytes = task.file.sizeBytes,
-                            status = FileQueueStatus.COMPLETED,
-                            note = "Completado",
-                        )
-                        currentProgress = currentProgress.copy(
-                            completedFiles = completedCount,
-                            uploadedBytes = committedBytes,
-                            speedBytesPerSecond = telemetry.speedBytesPerSecond,
-                            estimatedRemainingSeconds = telemetry.estimatedRemainingSeconds,
-                            queue = queueItems.toList(),
-                        )
-                        _state.value = BackupState.Uploading(currentProgress)
-                    }
+                    workersJob.join()
                 } finally {
+                    activeWorkersJob = null
                     disconnectMonitor.cancel()
                 }
             }
 
-            if (!storageRepository.isDeviceStillConnected(device) && abortRequested.get()) {
+            firstFatalError.get()?.let { fatal ->
+                if (!userAborted.get()) throw fatal
+            }
+
+            if (!userAborted.get() && !storageRepository.isDeviceStillConnected(device) && abortRequested.get()) {
                 val err = BackupError.StorageDisconnected("Dispositivo desconectado durante la copia")
                 logError("Almacenamiento", err)
                 _state.value = BackupState.Failed(err, currentProgress)
                 return
             }
 
-            if (abortRequested.get()) {
+            if (abortRequested.get() || userAborted.get()) {
                 logInfo("Backup", "Backup abortado", "$completedCount archivos completados antes de detener")
                 _state.value = BackupState.Aborted(currentProgress)
             } else {

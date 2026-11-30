@@ -37,6 +37,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -84,6 +85,13 @@ fun BackupScreen(
 ) {
     val palette = LocalSoftPalette.current
     val backupState = uiState.backupState
+    var showAbortConfirmDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(backupState) {
+        if (backupState !is BackupState.Scanning && backupState !is BackupState.Uploading) {
+            showAbortConfirmDialog = false
+        }
+    }
 
     val progress = when (backupState) {
         is BackupState.Uploading -> backupState.progress
@@ -176,7 +184,7 @@ fun BackupScreen(
                             )
                             SdToCloudLoader()
                             OutlinedButton(
-                                onClick = onAbortBackup,
+                                onClick = { showAbortConfirmDialog = true },
                                 shape = RoundedCornerShape(SoftRadius.Pill),
                             ) {
                                 Text("Cancelar")
@@ -338,7 +346,7 @@ fun BackupScreen(
                         TelemetryOverviewCard(
                             progress = progress,
                             isUploading = backupState is BackupState.Uploading,
-                            onAbortBackup = onAbortBackup,
+                            onAbortBackup = { showAbortConfirmDialog = true },
                             modifier = Modifier.weight(1f),
                         )
                         QueueCard(
@@ -351,7 +359,7 @@ fun BackupScreen(
                         TelemetryOverviewCard(
                             progress = progress,
                             isUploading = backupState is BackupState.Uploading,
-                            onAbortBackup = onAbortBackup,
+                            onAbortBackup = { showAbortConfirmDialog = true },
                         )
                         QueueCard(queue = progress.queue)
                     }
@@ -376,6 +384,41 @@ fun BackupScreen(
             onAbort = onAbortBackup,
         )
     }
+
+    if (showAbortConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showAbortConfirmDialog = false },
+            containerColor = palette.surface,
+            icon = { Icon(Icons.Rounded.StopCircle, contentDescription = null, tint = palette.coral) },
+            title = { Text("¿Abortar el backup en curso?") },
+            text = {
+                Text(
+                    text = "Se detendrán al instante las transferencias activas. Los archivos ya completados permanecerán a salvo en Google Drive.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = palette.textSecondary,
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showAbortConfirmDialog = false
+                        onAbortBackup()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = palette.coral,
+                        contentColor = Color.White,
+                    ),
+                ) {
+                    Text("Sí, abortar")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAbortConfirmDialog = false }) {
+                    Text("Seguir subiendo")
+                }
+            },
+        )
+    }
 }
 
 @Composable
@@ -396,6 +439,20 @@ private fun TelemetryOverviewCard(
                 percentageText = "${progress.percentage}%",
                 subtitle = "${progress.completedFiles}/${progress.totalFiles} archivos",
             )
+        }
+
+        if (isUploading && progress.maxConcurrentUploads > 1) {
+            Spacer(Modifier.height(10.dp))
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
+                StatusPill(
+                    text = "${progress.activeUploadsCount.coerceAtLeast(1)}/${progress.maxConcurrentUploads} subiendo en paralelo",
+                    containerColor = palette.primaryContainer,
+                    contentColor = palette.primary,
+                )
+            }
         }
 
         Spacer(Modifier.height(18.dp))
@@ -482,10 +539,19 @@ private fun QueueCard(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
         )
         HorizontalDivider(color = palette.border)
+        val sortedQueue = queue.sortedBy { item ->
+            when (item.status) {
+                FileQueueStatus.UPLOADING -> 0
+                FileQueueStatus.FAILED -> 1
+                FileQueueStatus.PENDING -> 2
+                FileQueueStatus.COMPLETED -> 3
+                FileQueueStatus.SKIPPED -> 4
+            }
+        }
         Column {
-            queue.forEachIndexed { idx, item ->
+            sortedQueue.forEachIndexed { idx, item ->
                 QueueRow(item)
-                if (idx < queue.lastIndex) {
+                if (idx < sortedQueue.lastIndex) {
                     HorizontalDivider(color = palette.border, thickness = 0.7.dp)
                 }
             }

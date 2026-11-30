@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
@@ -13,6 +14,7 @@ import com.laralnet.ext2drive.domain.model.BackupMode
 import com.laralnet.ext2drive.domain.model.DriveAccount
 import com.laralnet.ext2drive.domain.model.NetworkPolicy
 import com.laralnet.ext2drive.domain.model.UpdateCheckFrequency
+import com.laralnet.ext2drive.domain.model.UploadConcurrency
 import com.laralnet.ext2drive.ui.theme.FontScaleOption
 import com.laralnet.ext2drive.ui.theme.ThemeMode
 import kotlinx.coroutines.flow.Flow
@@ -26,6 +28,7 @@ data class UserSettings(
     val rootDriveFolderName: String = "Mi unidad",
     val networkPolicy: NetworkPolicy = NetworkPolicy.WIFI_ONLY,
     val backupMode: BackupMode = BackupMode.MANUAL,
+    val maxConcurrentUploads: Int = UploadConcurrency.DEFAULT,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val fontScale: FontScaleOption = FontScaleOption.NORMAL,
     val demoModeEnabled: Boolean = false,
@@ -49,6 +52,7 @@ class SettingsRepository(
         val ROOT_FOLDER_NAME = stringPreferencesKey("root_folder_name")
         val NETWORK_POLICY = stringPreferencesKey("network_policy")
         val BACKUP_MODE = stringPreferencesKey("backup_mode")
+        val MAX_CONCURRENT_UPLOADS = intPreferencesKey("max_concurrent_uploads")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val FONT_SCALE = stringPreferencesKey("font_scale")
         val DEMO_MODE = booleanPreferencesKey("demo_mode")
@@ -100,6 +104,9 @@ class SettingsRepository(
                 ?: NetworkPolicy.WIFI_ONLY,
             backupMode = prefs[Keys.BACKUP_MODE]?.let { runCatching { BackupMode.valueOf(it) }.getOrNull() }
                 ?: BackupMode.MANUAL,
+            maxConcurrentUploads = UploadConcurrency.clamp(
+                prefs[Keys.MAX_CONCURRENT_UPLOADS] ?: UploadConcurrency.DEFAULT,
+            ),
             themeMode = prefs[Keys.THEME_MODE]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() }
                 ?: ThemeMode.SYSTEM,
             fontScale = prefs[Keys.FONT_SCALE]?.let { runCatching { FontScaleOption.valueOf(it) }.getOrNull() }
@@ -142,6 +149,10 @@ class SettingsRepository(
 
     suspend fun updateBackupMode(mode: BackupMode) {
         context.dataStore.edit { it[Keys.BACKUP_MODE] = mode.name }
+    }
+
+    suspend fun updateMaxConcurrentUploads(count: Int) {
+        context.dataStore.edit { it[Keys.MAX_CONCURRENT_UPLOADS] = UploadConcurrency.clamp(count) }
     }
 
     suspend fun updateThemeMode(mode: ThemeMode) {

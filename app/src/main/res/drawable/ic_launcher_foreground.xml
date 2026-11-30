@@ -4,20 +4,27 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Tarjeta SD estilizada con esquina biselada -->
+    <!-- Dark slate SD card with chamfered top-right corner -->
+    <path
+        android:fillColor="#1E293B"
+        android:pathData="M34,26 L58,26 L70,38 L70,74 C70,77.87 66.87,81 63,81 L34,81 C30.13,81 27,77.87 27,74 L27,33 C27,29.13 30.13,26 34,26 Z" />
+    <!-- Subtle inner label band on SD card -->
+    <path
+        android:fillColor="#334155"
+        android:pathData="M32,46 L63,46 C64.66,46 66,47.34 66,49 L66,73 C66,74.66 64.66,76 63,76 L32,76 C30.34,76 29,74.66 29,73 L29,49 C29,47.34 30.34,46 32,46 Z" />
+    <!-- Metallic gold/amber SD contact pins -->
+    <path
+        android:fillColor="#F59E0B"
+        android:pathData="M33,31.5 h4.5 v7.5 h-4.5 z M41,31.5 h4.5 v7.5 h-4.5 z M49,31.5 h4.5 v7.5 h-4.5 z" />
+    <!-- Vibrant teal cloud at bottom-right with crisp off-white separation stroke -->
+    <path
+        android:fillColor="#0D9488"
+        android:pathData="M58.5,51 C63.9,51 68.4,54.9 69.2,60.1 C73.7,60.6 77.2,64.4 77.2,69.0 C77.2,73.9 73.2,77.8 68.2,77.8 L47.2,77.8 C42.3,77.8 38.4,73.9 38.4,69.0 C38.4,64.5 41.7,60.8 46.1,60.2 C47.6,54.8 52.6,51 58.5,51 Z"
+        android:strokeColor="#F8FAFC"
+        android:strokeLineJoin="round"
+        android:strokeWidth="3.2" />
+    <!-- Crisp white upward upload arrow inside cloud -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M34,27 L58,27 L70,39 L70,74 C70,77.87 66.87,81 63,81 L34,81 C30.13,81 27,77.87 27,74 L27,34 C27,30.13 30.13,27 34,27 Z" />
-    <!-- Pines dorados/azules en la tarjeta SD -->
-    <path
-        android:fillColor="#CBD5E1"
-        android:pathData="M34,33 h5 v7 h-5 z M42,33 h5 v7 h-5 z M50,33 h5 v7 h-5 z" />
-    <!-- Nube integrada suave en la parte inferior derecha -->
-    <path
-        android:fillColor="#16A39A"
-        android:pathData="M56,51 C61.2,51 65.5,54.8 66.2,59.8 C70.5,60.3 73.8,64.0 73.8,68.4 C73.8,73.1 70.0,77.0 65.2,77.0 L45.5,77.0 C40.8,77.0 37.0,73.2 37.0,68.5 C37.0,64.2 40.2,60.6 44.4,60.1 C45.8,54.8 50.5,51 56,51 Z" />
-    <!-- Flecha ascendente de backup -->
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M55.4,57.5 L62.0,64.2 L58.4,64.2 L58.4,71.5 L52.4,71.5 L52.4,64.2 L48.8,64.2 Z" />
+        android:pathData="M57.8,57.5 L64.5,64.2 L60.8,64.2 L60.8,71.8 L54.8,71.8 L54.8,64.2 L51.1,64.2 Z" />
 </vector>

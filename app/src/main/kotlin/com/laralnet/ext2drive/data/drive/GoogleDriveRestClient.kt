@@ -5,20 +5,28 @@ import com.laralnet.ext2drive.domain.model.DriveFileMetadata
 import com.laralnet.ext2drive.domain.model.DriveFolder
 import com.laralnet.ext2drive.domain.model.OpenFileResult
 import com.laralnet.ext2drive.domain.port.DriveClient
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import okio.BufferedSink
 import java.io.IOException
 import java.time.Instant
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 @Serializable
 private data class DriveFileListResponse(
@@ -165,6 +173,7 @@ class GoogleDriveRestClient(
             }
         }
 
+        val cancelled = AtomicBoolean(false)
         val opened = openStream()
         val streamingBody = object : RequestBody() {
             override fun contentType() = mimeType.toMediaType()
@@ -172,10 +181,16 @@ class GoogleDriveRestClient(
 
             override fun writeTo(sink: BufferedSink) {
                 opened.stream.use { input ->
-                    val buffer = ByteArray(64 * 1024)
+                    val buffer = ByteArray(256 * 1024)
                     var totalSent = 0L
                     while (true) {
+                        if (cancelled.get()) {
+                            throw IOException("Upload cancelled by user")
+                        }
                         val read = input.read(buffer)
+                        if (cancelled.get()) {
+                            throw IOException("Upload cancelled by user")
+                        }
                         if (read == -1) break
                         sink.write(buffer, 0, read)
                         totalSent += read
@@ -192,7 +207,11 @@ class GoogleDriveRestClient(
             .put(streamingBody)
             .build()
 
-        val resultBody = executeForBody(putRequest)
+        val resultBody = executeForBody(
+            request = putRequest,
+            cancelledFlag = cancelled,
+            onCancel = { runCatching { opened.stream.close() } },
+        )
         val dto = json.decodeFromString<DriveFileDto>(resultBody)
         dto.toDomain(folderId)
     }
@@ -258,11 +277,11 @@ class GoogleDriveRestClient(
             ?: throw DriveHttpException(401, "Missing Google Drive OAuth token")
 
         suspend fun attempt(token: String): String {
-            httpClient.newCall(buildRequest(token)).execute().use { response ->
+            return executeCancellable(buildRequest(token)) { response ->
                 if (!response.isSuccessful) {
                     throw DriveHttpException(response.code, response.body?.string().orEmpty())
                 }
-                return response.header("Location")
+                response.header("Location")
                     ?: throw IOException("Missing Location header in Drive resumable upload session")
             }
         }
@@ -280,14 +299,58 @@ class GoogleDriveRestClient(
         }
     }
 
-    private fun executeForBody(request: Request): String {
-        httpClient.newCall(request).execute().use { response ->
+    private suspend fun executeForBody(
+        request: Request,
+        cancelledFlag: AtomicBoolean? = null,
+        onCancel: (() -> Unit)? = null,
+    ): String {
+        return executeCancellable(request, cancelledFlag, onCancel) { response ->
             val rawBody = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
                 throw DriveHttpException(response.code, rawBody)
             }
-            return rawBody
+            rawBody
         }
+    }
+
+    private suspend fun <T> executeCancellable(
+        request: Request,
+        cancelledFlag: AtomicBoolean? = null,
+        onCancel: (() -> Unit)? = null,
+        block: (Response) -> T,
+    ): T = suspendCancellableCoroutine { cont ->
+        val call = httpClient.newCall(request)
+        cont.invokeOnCancellation {
+            cancelledFlag?.set(true)
+            onCancel?.invoke()
+            call.cancel()
+        }
+        call.enqueue(
+            object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (!cont.isActive) return
+                    if (call.isCanceled() || cancelledFlag?.get() == true) {
+                        cont.resumeWithException(CancellationException("Google Drive HTTP call cancelled", e))
+                    } else {
+                        cont.resumeWithException(e)
+                    }
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    try {
+                        val value = response.use(block)
+                        if (cont.isActive) cont.resume(value)
+                    } catch (t: Throwable) {
+                        if (!cont.isActive) return
+                        if (call.isCanceled() || cancelledFlag?.get() == true) {
+                            cont.resumeWithException(CancellationException("Google Drive HTTP call cancelled", t))
+                        } else {
+                            cont.resumeWithException(t)
+                        }
+                    }
+                }
+            },
+        )
     }
 
     private fun escapeQuery(value: String): String = value.replace("'", "\\'")

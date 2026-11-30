@@ -2,6 +2,9 @@ package com.laralnet.ext2drive.data.drive
 
 import com.laralnet.ext2drive.domain.DriveHttpException
 import com.laralnet.ext2drive.domain.model.OpenFileResult
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
@@ -12,6 +15,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.io.ByteArrayInputStream
+import java.io.InputStream
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class GoogleDriveRestClientTest {
 
@@ -202,5 +208,65 @@ class GoogleDriveRestClientTest {
         assertEquals("Bearer fresh_token_123", retryReq.getHeader("Authorization"))
         assertEquals(1, folders.size)
         assertEquals("Mi Carpeta", folders.first().name)
+    }
+
+    @Test
+    fun `cancelling coroutine aborts in-flight upload immediately`() = kotlinx.coroutines.runBlocking {
+        val sessionUrl = server.url("/upload/session/abort_test").toString()
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .addHeader("Location", sessionUrl),
+        )
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("""{"id":"never","name":"slow.nef","size":"1024"}"""),
+        )
+
+        val streamStarted = CountDownLatch(1)
+        val slowStream = object : InputStream() {
+            @Volatile
+            private var closed = false
+            override fun read(): Int = if (closed) -1 else 1
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                if (closed) return -1
+                streamStarted.countDown()
+                Thread.sleep(15)
+                if (closed) return -1
+                val chunk = minOf(len, 1024)
+                b.fill(1, off, off + chunk)
+                return chunk
+            }
+            override fun close() {
+                closed = true
+            }
+        }
+
+        var caughtCancellation = false
+        val startMillis = System.currentTimeMillis()
+        val job = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            try {
+                client.uploadFile(
+                    folderId = "folder_1",
+                    fileName = "slow.nef",
+                    mimeType = "application/octet-stream",
+                    sizeBytes = 10_000_000L,
+                    existingFileIdToOverwrite = null,
+                    openStream = { OpenFileResult(slowStream, 10_000_000L) },
+                    onBytesTransferred = {},
+                )
+            } catch (_: CancellationException) {
+                caughtCancellation = true
+            }
+        }
+
+        assertTrue("Stream did not start", streamStarted.await(3, TimeUnit.SECONDS))
+        job.cancel()
+        job.join()
+        val elapsedMillis = System.currentTimeMillis() - startMillis
+
+        assertTrue("Expected CancellationException on aborted upload", caughtCancellation)
+        assertTrue("Abort should complete rapidly (<1500ms), took ${elapsedMillis}ms", elapsedMillis < 1500L)
     }
 }
