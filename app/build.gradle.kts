@@ -21,8 +21,8 @@ android {
     applicationId = "com.laralnet.ext2drive"
     minSdk = 26
     targetSdk = 36
-    versionCode = 5
-    versionName = "1.0.4"
+    versionCode = 6
+    versionName = "1.0.5"
 
     buildConfigField("String", "APP_DOMAIN", "\"ext2drive.laralnet.com\"")
     buildConfigField("String", "GITHUB_REPO", "\"https://github.com/laralbir/ext2drive\"")

@@ -2,6 +2,14 @@
 
 Todos los cambios notables de **Ext2Drive** (`com.laralnet.ext2drive`) se documentan en este archivo siguiendo [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [Conventional Commits v1.0.0](https://www.conventionalcommits.org/en/v1.0.0/).
 
+## [1.0.5] - 2026-11-30
+
+### 🐛 Corregido
+- **Contador de ficheros por subir y ETA al omitir archivos**: Cuando se omiten archivos modificados o repetidos durante el backup, se descuentan en vivo del total pendiente (`subidos / a subir`), se indica cuántos han sido omitidos en la cabecera de la cola y se actualiza inmediatamente el total de bytes para el cálculo de tiempo restante.
+
+### 🎨 Mejorado
+- **Telemetría fija y compacta en la vista de Backup**: El porcentaje, *Transferido*, *Velocidad*, *Tiempo restante*, indicador de paralelismo y botón *Abortar* quedan fijados arriba en una tarjeta compacta (anillo reducido a la izquierda y métricas apiladas a la derecha), haciendo que **solo haga scroll la cola de archivos**.
+
 ## [1.0.4] - 2026-11-30
 
 ### 🚀 Añadido y Mejorado
