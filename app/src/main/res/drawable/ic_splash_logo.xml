@@ -1,34 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="288dp"
     android:height="288dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path android:pathData="M54,54m-34,0a34,34 0,1 1,68 0a34,34 0,1 1,-68 0">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:endX="88"
-                android:endY="88"
-                android:startX="20"
-                android:startY="20"
-                android:type="linear">
-                <item
-                    android:color="#3B66F5"
-                    android:offset="0" />
-                <item
-                    android:color="#16A39A"
-                    android:offset="1" />
-            </gradient>
-        </aapt:attr>
-    </path>
+    <!-- Dark slate SD card centered on clean splash canvas (no blue circle) -->
+    <path
+        android:fillColor="#1E293B"
+        android:pathData="M34,26 L58,26 L70,38 L70,74 C70,77.87 66.87,81 63,81 L34,81 C30.13,81 27,77.87 27,74 L27,33 C27,29.13 30.13,26 34,26 Z" />
+    <path
+        android:fillColor="#334155"
+        android:pathData="M32,46 L63,46 C64.66,46 66,47.34 66,49 L66,73 C66,74.66 64.66,76 63,76 L32,76 C30.34,76 29,74.66 29,73 L29,49 C29,47.34 30.34,46 32,46 Z" />
+    <path
+        android:fillColor="#F59E0B"
+        android:pathData="M33,31.5 h4.5 v7.5 h-4.5 z M41,31.5 h4.5 v7.5 h-4.5 z M49,31.5 h4.5 v7.5 h-4.5 z" />
+    <path
+        android:fillColor="#0D9488"
+        android:pathData="M58.5,51 C63.9,51 68.4,54.9 69.2,60.1 C73.7,60.6 77.2,64.4 77.2,69.0 C77.2,73.9 73.2,77.8 68.2,77.8 L47.2,77.8 C42.3,77.8 38.4,73.9 38.4,69.0 C38.4,64.5 41.7,60.8 46.1,60.2 C47.6,54.8 52.6,51 58.5,51 Z"
+        android:strokeColor="#F4F6F9"
+        android:strokeLineJoin="round"
+        android:strokeWidth="3.2" />
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M41,34 L57,34 L65,42 L65,67 C65,69.76 62.76,72 60,72 L41,72 C38.24,72 36,69.76 36,67 L36,39 C36,36.24 38.24,34 41,34 Z" />
-    <path
-        android:fillColor="#3B66F5"
-        android:pathData="M41,38 h3.5 v5 h-3.5 z M46.5,38 h3.5 v5 h-3.5 z M52,38 h3.5 v5 h-3.5 z" />
-    <path
-        android:fillColor="#16A39A"
-        android:pathData="M51,50 L58,57 L53.5,57 L53.5,65 L48.5,65 L48.5,57 L44,57 Z" />
+        android:pathData="M57.8,57.5 L64.5,64.2 L60.8,64.2 L60.8,71.8 L54.8,71.8 L54.8,64.2 L51.1,64.2 Z" />
 </vector>
