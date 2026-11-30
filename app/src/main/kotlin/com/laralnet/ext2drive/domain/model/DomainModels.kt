@@ -247,6 +247,9 @@ data class BackupProgress(
         } else {
             (uploadedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
         }
+
+    val filesToUpload: Int get() = (totalFiles - skippedFiles).coerceAtLeast(0)
+    val remainingFilesToUpload: Int get() = (filesToUpload - completedFiles - failedFiles).coerceAtLeast(0)
 }
 
 sealed interface BackupError {

@@ -324,6 +324,7 @@ class BackupEngine(
                                                                 )
                                                                 totalUploadBytes = (totalUploadBytes - task.file.sizeBytes)
                                                                     .coerceAtLeast(committedBytes)
+                                                                telemetryCalculator.updateTotalBytes(totalUploadBytes)
                                                                 buildAndPublishUploadingStateLocked(force = true)
                                                             }
                                                         }
