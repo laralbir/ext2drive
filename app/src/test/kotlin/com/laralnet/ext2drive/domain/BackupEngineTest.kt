@@ -33,6 +33,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicInteger
 
 class BackupEngineTest {
 
@@ -65,16 +66,22 @@ class BackupEngineTest {
     private class FakeDriveClient(
         val existingFiles: MutableMap<String, MutableList<DriveFileMetadata>> = mutableMapOf(),
     ) : DriveClient {
+        private val lock = Any()
+        private val inFlightCount = AtomicInteger(0)
+        private val maxInFlight = AtomicInteger(0)
+
         val uploadedNames = mutableListOf<String>()
         val overwrittenIds = mutableListOf<String>()
         var uploadDelayMs: Long = 0L
+
+        val maxObservedConcurrency: Int get() = maxInFlight.get()
 
         override suspend fun listFolders(parentFolderId: String) = emptyList<DriveFolder>()
         override suspend fun ensureFolderPath(rootFolderId: String, subPath: String) =
             DriveFolder(id = "folder_$subPath", name = subPath, parentId = rootFolderId)
 
         override suspend fun listFilesInFolder(folderId: String): List<DriveFileMetadata> =
-            existingFiles[folderId].orEmpty()
+            synchronized(lock) { existingFiles[folderId].orEmpty().toList() }
 
         override suspend fun uploadFile(
             folderId: String,
@@ -85,37 +92,46 @@ class BackupEngineTest {
             openStream: suspend () -> OpenFileResult,
             onBytesTransferred: (bytesSent: Long) -> Unit,
         ): DriveFileMetadata {
-            openStream().stream.use { stream ->
-                stream.read()
+            val current = inFlightCount.incrementAndGet()
+            maxInFlight.updateAndGet { prev -> maxOf(prev, current) }
+            try {
+                openStream().stream.use { stream ->
+                    stream.read()
+                }
+                if (uploadDelayMs > 0L) delay(uploadDelayMs)
+                onBytesTransferred(sizeBytes)
+                val meta = DriveFileMetadata(
+                    id = existingFileIdToOverwrite ?: "id_$fileName",
+                    name = fileName,
+                    folderId = folderId,
+                    sizeBytes = sizeBytes,
+                    md5Checksum = "md5_$fileName",
+                    modifiedTimeMillis = 50_000L,
+                )
+                synchronized(lock) {
+                    uploadedNames.add(fileName)
+                    if (existingFileIdToOverwrite != null) overwrittenIds.add(existingFileIdToOverwrite)
+                    existingFiles.getOrPut(folderId) { mutableListOf() }.apply {
+                        removeAll { it.id == meta.id }
+                        add(meta)
+                    }
+                }
+                return meta
+            } finally {
+                inFlightCount.decrementAndGet()
             }
-            if (uploadDelayMs > 0L) delay(uploadDelayMs)
-            onBytesTransferred(sizeBytes)
-            uploadedNames.add(fileName)
-            if (existingFileIdToOverwrite != null) overwrittenIds.add(existingFileIdToOverwrite)
-            val meta = DriveFileMetadata(
-                id = existingFileIdToOverwrite ?: "id_$fileName",
-                name = fileName,
-                folderId = folderId,
-                sizeBytes = sizeBytes,
-                md5Checksum = "md5_$fileName",
-                modifiedTimeMillis = 50_000L,
-            )
-            existingFiles.getOrPut(folderId) { mutableListOf() }.apply {
-                removeAll { it.id == meta.id }
-                add(meta)
-            }
-            return meta
         }
     }
 
     private class FakeUploadedStore : UploadedFileStore {
+        private val lock = Any()
         private val map = mutableMapOf<String, UploadedFileRecord>()
         override suspend fun findRecord(localRelativePath: String, cameraOrigin: String) =
-            map["$cameraOrigin::$localRelativePath"]
+            synchronized(lock) { map["$cameraOrigin::$localRelativePath"] }
         override suspend fun saveRecord(record: UploadedFileRecord) {
-            map["${record.cameraOrigin}::${record.localRelativePath}"] = record
+            synchronized(lock) { map["${record.cameraOrigin}::${record.localRelativePath}"] = record }
         }
-        override suspend fun clearAll() = map.clear()
+        override suspend fun clearAll() = synchronized(lock) { map.clear() }
     }
 
     private class FakeRuleStore(private var rules: List<CameraRule> = DefaultCameraRules.all) : CameraRuleStore {
@@ -202,7 +218,8 @@ class BackupEngineTest {
         job.join()
 
         assertTrue(engine.state.value is BackupState.Completed)
-        assertEquals(listOf("remote_1", "remote_2"), drive.overwrittenIds)
+        assertEquals(2, drive.overwrittenIds.size)
+        assertEquals(setOf("remote_1", "remote_2"), drive.overwrittenIds.toSet())
     }
 
     @Test
@@ -239,6 +256,101 @@ class BackupEngineTest {
         assertTrue(state is BackupState.Failed)
         assertTrue((state as BackupState.Failed).error is BackupError.StorageDisconnected)
         assertTrue(logStore.entries.value.isNotEmpty())
+    }
+
+    @Test
+    fun `uploads multiple files concurrently up to configured maxConcurrentUploads`() = runTest {
+        val items = buildList {
+            add(StorageFileItem("d", "100NCZ50", "DCIM/100NCZ50", "DCIM", true, 0L, 1000L))
+            for (i in 1..6) {
+                add(
+                    StorageFileItem(
+                        "$i",
+                        "DSC_000$i.NEF",
+                        "DCIM/100NCZ50/DSC_000$i.NEF",
+                        "DCIM/100NCZ50",
+                        false,
+                        2048L,
+                        1000L + i,
+                    ),
+                )
+            }
+        }
+        val drive = FakeDriveClient().apply { uploadDelayMs = 80L }
+        val engine = createEngine(FakeStorageRepo(sampleDevice, items), drive)
+
+        engine.startBackup(
+            sampleDevice,
+            defaultConfig.copy(maxConcurrentUploads = 3),
+        )
+
+        val finalState = engine.state.value
+        assertTrue(finalState is BackupState.Completed)
+        val completed = finalState as BackupState.Completed
+        assertEquals(6, completed.progress.completedFiles)
+        assertEquals(6, drive.uploadedNames.size)
+        assertEquals(completed.progress.totalBytes, completed.progress.uploadedBytes)
+        assertTrue(
+            "Expected parallel uploads between 2 and 3, observed ${drive.maxObservedConcurrency}",
+            drive.maxObservedConcurrency in 2..3,
+        )
+    }
+
+    @Test
+    fun `respects sequential mode when maxConcurrentUploads is 1`() = runTest {
+        val items = listOf(
+            StorageFileItem("d", "100NCZ50", "DCIM/100NCZ50", "DCIM", true, 0L, 1000L),
+            StorageFileItem("1", "DSC_0001.NEF", "DCIM/100NCZ50/DSC_0001.NEF", "DCIM/100NCZ50", false, 1024L, 1000L),
+            StorageFileItem("2", "DSC_0002.NEF", "DCIM/100NCZ50/DSC_0002.NEF", "DCIM/100NCZ50", false, 1024L, 1001L),
+            StorageFileItem("3", "DSC_0003.NEF", "DCIM/100NCZ50/DSC_0003.NEF", "DCIM/100NCZ50", false, 1024L, 1002L),
+        )
+        val drive = FakeDriveClient().apply { uploadDelayMs = 40L }
+        val engine = createEngine(FakeStorageRepo(sampleDevice, items), drive)
+
+        engine.startBackup(
+            sampleDevice,
+            defaultConfig.copy(maxConcurrentUploads = 1),
+        )
+
+        assertTrue(engine.state.value is BackupState.Completed)
+        assertEquals(1, drive.maxObservedConcurrency)
+        assertEquals(listOf("DSC_0001.NEF", "DSC_0002.NEF", "DSC_0003.NEF"), drive.uploadedNames)
+    }
+
+    @Test
+    fun `aggregates live progress across parallel uploads and aborts all workers cleanly`() = runTest {
+        val items = buildList {
+            add(StorageFileItem("d", "100NCZ50", "DCIM/100NCZ50", "DCIM", true, 0L, 1000L))
+            for (i in 1..6) {
+                add(
+                    StorageFileItem(
+                        "$i",
+                        "DSC_000$i.NEF",
+                        "DCIM/100NCZ50/DSC_000$i.NEF",
+                        "DCIM/100NCZ50",
+                        false,
+                        4096L,
+                        1000L + i,
+                    ),
+                )
+            }
+        }
+        val drive = FakeDriveClient().apply { uploadDelayMs = 150L }
+        val engine = createEngine(FakeStorageRepo(sampleDevice, items), drive)
+
+        val job = launch {
+            engine.startBackup(sampleDevice, defaultConfig.copy(maxConcurrentUploads = 3))
+        }
+        val uploadingState = engine.state.first {
+            it is BackupState.Uploading && it.progress.activeUploadsCount >= 2
+        } as BackupState.Uploading
+        assertEquals(3, uploadingState.progress.maxConcurrentUploads)
+
+        engine.abortBackup()
+        job.join()
+
+        assertTrue(engine.state.value is BackupState.Aborted)
+        assertTrue(drive.uploadedNames.size < 6)
     }
 
     private fun createEngine(

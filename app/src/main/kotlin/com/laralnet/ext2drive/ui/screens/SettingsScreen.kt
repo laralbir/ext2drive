@@ -54,6 +54,7 @@ import com.laralnet.ext2drive.domain.model.BackupMode
 import com.laralnet.ext2drive.domain.model.DriveFolder
 import com.laralnet.ext2drive.domain.model.NetworkPolicy
 import com.laralnet.ext2drive.domain.model.UpdateCheckFrequency
+import com.laralnet.ext2drive.domain.model.UploadConcurrency
 import com.laralnet.ext2drive.ui.AppDestination
 import com.laralnet.ext2drive.ui.Ext2DriveUiState
 import com.laralnet.ext2drive.ui.theme.FontScaleOption
@@ -72,6 +73,7 @@ fun SettingsScreen(
     onRefreshDriveFolders: () -> Unit,
     onNetworkPolicyChange: (NetworkPolicy) -> Unit,
     onBackupModeChange: (BackupMode) -> Unit,
+    onMaxConcurrentUploadsChange: (Int) -> Unit,
     onThemeModeChange: (ThemeMode) -> Unit,
     onFontScaleChange: (FontScaleOption) -> Unit,
     onAutoCheckUpdatesChange: (Boolean) -> Unit,
@@ -238,6 +240,41 @@ fun SettingsScreen(
                         }
                     }
                 }
+
+                Spacer(Modifier.height(8.dp))
+                HorizontalDivider(color = palette.border)
+                Spacer(Modifier.height(10.dp))
+                Text("Subida simultánea de archivos", style = MaterialTheme.typography.labelLarge, color = palette.textSecondary)
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    UploadConcurrency.OPTIONS.forEach { count ->
+                        val active = uiState.settings.maxConcurrentUploads == count
+                        OutlinedButton(
+                            onClick = { onMaxConcurrentUploadsChange(count) },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(SoftRadius.Pill),
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
+                            colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
+                                containerColor = if (active) palette.primaryContainer else androidx.compose.ui.graphics.Color.Transparent,
+                            ),
+                        ) {
+                            Text(count.toString(), style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = when (uiState.settings.maxConcurrentUploads) {
+                        1 -> "Modo secuencial (1 a 1): menor consumo de batería y red."
+                        2, 3 -> "Equilibrado (recomendado): sube ${uiState.settings.maxConcurrentUploads} archivos a la vez para acelerar RAW y vídeos."
+                        else -> "Alta velocidad: hasta ${uiState.settings.maxConcurrentUploads} subidas paralelas simultáneas (ideal con Wi-Fi rápido)."
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = palette.textSecondary,
+                )
             }
         }
 

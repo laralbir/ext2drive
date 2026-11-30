@@ -25,6 +25,8 @@ import com.laralnet.ext2drive.domain.CameraDetector
 import com.laralnet.ext2drive.domain.ConflictResolver
 import com.laralnet.ext2drive.domain.TransferTelemetryCalculator
 import com.laralnet.ext2drive.service.BackupNotificationManager
+import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -45,9 +47,16 @@ class AppContainer(application: Application) {
     val googleAuthManager = GoogleAuthManager(application)
 
     private val okHttpClient = OkHttpClient.Builder()
+        .dispatcher(
+            Dispatcher().apply {
+                maxRequests = 32
+                maxRequestsPerHost = 12
+            },
+        )
+        .connectionPool(ConnectionPool(12, 5, TimeUnit.MINUTES))
         .connectTimeout(30, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
-        .writeTimeout(60, TimeUnit.SECONDS)
+        .readTimeout(120, TimeUnit.SECONDS)
+        .writeTimeout(120, TimeUnit.SECONDS)
         .build()
 
     val simulatedDriveClient = SimulatedDriveClient()

@@ -206,7 +206,12 @@ fun HomeScreen(
                                 color = palette.textPrimary,
                             )
                             val detail = (activeState as? BackupState.Uploading)?.let {
-                                "${it.progress.currentFileName ?: "..."} · ${ByteFormatter.formatSpeed(it.progress.speedBytesPerSecond)}"
+                                val label = if (it.progress.activeUploadsCount > 1) {
+                                    "${it.progress.activeUploadsCount} archivos en paralelo"
+                                } else {
+                                    it.progress.currentFileName ?: "..."
+                                }
+                                "$label · ${ByteFormatter.formatSpeed(it.progress.speedBytesPerSecond)}"
                             } ?: "Pulsa para ver y responder"
                             Text(
                                 text = detail,
@@ -711,6 +716,15 @@ private fun DriveDestinationCard(
                 text = "Modo ${uiState.settings.backupMode.label}",
                 containerColor = palette.surfaceWell,
                 contentColor = palette.textSecondary,
+            )
+            StatusPill(
+                text = if (uiState.settings.maxConcurrentUploads > 1) {
+                    "${uiState.settings.maxConcurrentUploads} en paralelo"
+                } else {
+                    "1 a 1"
+                },
+                containerColor = palette.primaryContainer,
+                contentColor = palette.primary,
             )
             StatusPill(
                 text = uiState.networkSummary,

@@ -176,6 +176,14 @@ data class BackupSelection(
     val selectedRelativePaths: Set<String> = emptySet(),
 )
 
+object UploadConcurrency {
+    const val MIN = 1
+    const val MAX = 6
+    const val DEFAULT = 3
+    val OPTIONS: List<Int> = listOf(1, 2, 3, 4, 6)
+    fun clamp(value: Int): Int = value.coerceIn(MIN, MAX)
+}
+
 data class BackupConfig(
     val rootDriveFolderId: String,
     val rootDriveFolderName: String,
@@ -183,6 +191,7 @@ data class BackupConfig(
     val backupMode: BackupMode = BackupMode.MANUAL,
     val selection: BackupSelection = BackupSelection(),
     val overrideOriginFolder: String? = null,
+    val maxConcurrentUploads: Int = UploadConcurrency.DEFAULT,
 )
 
 enum class FileQueueStatus {
@@ -221,6 +230,8 @@ data class BackupProgress(
     val currentFileName: String? = null,
     val currentFileRelativePath: String? = null,
     val currentOriginFolder: String? = null,
+    val activeUploadsCount: Int = 0,
+    val maxConcurrentUploads: Int = UploadConcurrency.DEFAULT,
     val queue: List<FileTransferProgress> = emptyList(),
 ) {
     val percentage: Int
