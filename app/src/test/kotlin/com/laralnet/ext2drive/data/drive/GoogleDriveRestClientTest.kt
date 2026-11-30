@@ -269,4 +269,46 @@ class GoogleDriveRestClientTest {
         assertTrue("Expected CancellationException on aborted upload", caughtCancellation)
         assertTrue("Abort should complete rapidly (<1500ms), took ${elapsedMillis}ms", elapsedMillis < 1500L)
     }
+
+    @Test
+    fun `listFolders follows nextPageToken and includes supportsAllDrives flags`() = runTest {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("""{"nextPageToken":"page_2_tok","files":[{"id":"f1","name":"Fotos","parents":["root"]}]}"""),
+        )
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("""{"files":[{"id":"f2","name":"Viajes","parents":["root"]}]}"""),
+        )
+
+        val folders = client.listFolders("root")
+        val req1 = server.takeRequest()
+        val req2 = server.takeRequest()
+
+        assertEquals("GET", req1.method)
+        assertTrue(req1.path!!.contains("supportsAllDrives=true"))
+        assertTrue(req1.path!!.contains("includeItemsFromAllDrives=true"))
+        assertTrue(req2.path!!.contains("pageToken=page_2_tok"))
+        assertEquals(listOf("Fotos", "Viajes"), folders.map { it.name })
+    }
+
+    @Test
+    fun `ensureFolderPath creates subfolder inside arbitrary existing parent folder`() = runTest {
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"files":[]}"""))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"id":"f_child","name":"Viajes","parents":["folder_parent_42"]}"""))
+
+        val created = client.ensureFolderPath("folder_parent_42", "Viajes")
+        val findReq = server.takeRequest()
+        val createReq = server.takeRequest()
+        val createBody = createReq.body.readUtf8()
+
+        assertTrue(findReq.path!!.contains("folder_parent_42"))
+        assertTrue(createReq.path!!.contains("supportsAllDrives=true"))
+        assertTrue(createBody.contains("\"mimeType\":\"application/vnd.google-apps.folder\""))
+        assertTrue(createBody.contains("\"parents\":[\"folder_parent_42\"]"))
+        assertEquals("f_child", created.id)
+        assertEquals("folder_parent_42", created.parentId)
+    }
 }

@@ -2,6 +2,7 @@ package com.laralnet.ext2drive.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -10,17 +11,25 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CheckCircleOutline
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PhotoCamera
@@ -29,6 +38,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -46,6 +56,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.laralnet.ext2drive.BuildConfig
 import com.laralnet.ext2drive.domain.ByteFormatter
@@ -68,9 +80,13 @@ fun SettingsScreen(
     uiState: Ext2DriveUiState,
     onConnectGoogleDrive: () -> Unit,
     onEnableDemoAccount: () -> Unit,
-    onSelectDriveFolder: (DriveFolder) -> Unit,
-    onCreateDriveFolder: (String, () -> Unit) -> Unit,
-    onRefreshDriveFolders: () -> Unit,
+    onOpenDriveFolderBrowser: () -> Unit,
+    onEnterDriveFolder: (DriveFolder) -> Unit,
+    onNavigateDriveUp: () -> Unit,
+    onNavigateDriveBreadcrumb: (Int) -> Unit,
+    onSelectCurrentDriveFolder: (() -> Unit) -> Unit,
+    onSelectDriveFolder: (DriveFolder, () -> Unit) -> Unit,
+    onCreateDriveFolder: (String, Boolean, () -> Unit) -> Unit,
     onNetworkPolicyChange: (NetworkPolicy) -> Unit,
     onBackupModeChange: (BackupMode) -> Unit,
     onMaxConcurrentUploadsChange: (Int) -> Unit,
@@ -167,7 +183,7 @@ fun SettingsScreen(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(SoftRadius.Control))
                         .clickable {
-                            onRefreshDriveFolders()
+                            onOpenDriveFolderBrowser()
                             showFolderDialog = true
                         }
                         .padding(vertical = 8.dp),
@@ -556,18 +572,29 @@ fun SettingsScreen(
     if (showFolderDialog) {
         DriveFolderPickerDialog(
             folders = uiState.driveFolders,
+            breadcrumbs = uiState.driveFolderBreadcrumbs,
+            currentBrowsePath = uiState.driveCurrentBrowsePath,
             selectedFolderId = uiState.settings.rootDriveFolderId,
             isLoading = uiState.isLoadingDriveFolders,
             isCreating = uiState.isCreatingDriveFolder,
             errorMessage = uiState.driveFolderError,
+            needsReauth = uiState.driveFolderNeedsReauth,
             onDismiss = { showFolderDialog = false },
-            onSelect = {
-                onSelectDriveFolder(it)
-                showFolderDialog = false
+            onEnterFolder = onEnterDriveFolder,
+            onNavigateUp = onNavigateDriveUp,
+            onNavigateBreadcrumb = onNavigateDriveBreadcrumb,
+            onSelectCurrentFolder = {
+                onSelectCurrentDriveFolder { showFolderDialog = false }
             },
-            onCreateFolder = { name ->
-                onCreateDriveFolder(name) { showFolderDialog = false }
+            onSelectSubfolder = { folder ->
+                onSelectDriveFolder(folder) { showFolderDialog = false }
             },
+            onCreateFolder = { name, selectAfterCreate ->
+                onCreateDriveFolder(name, selectAfterCreate) {
+                    if (selectAfterCreate) showFolderDialog = false
+                }
+            },
+            onReauthorizeDrive = onConnectGoogleDrive,
         )
     }
 }
@@ -600,81 +627,255 @@ private fun SettingsNavRow(
 @Composable
 private fun DriveFolderPickerDialog(
     folders: List<DriveFolder>,
+    breadcrumbs: List<DriveFolder>,
+    currentBrowsePath: String,
     selectedFolderId: String,
     isLoading: Boolean,
     isCreating: Boolean,
     errorMessage: String?,
+    needsReauth: Boolean,
     onDismiss: () -> Unit,
-    onSelect: (DriveFolder) -> Unit,
-    onCreateFolder: (String) -> Unit,
+    onEnterFolder: (DriveFolder) -> Unit,
+    onNavigateUp: () -> Unit,
+    onNavigateBreadcrumb: (Int) -> Unit,
+    onSelectCurrentFolder: () -> Unit,
+    onSelectSubfolder: (DriveFolder) -> Unit,
+    onCreateFolder: (name: String, selectAfterCreate: Boolean) -> Unit,
+    onReauthorizeDrive: () -> Unit,
 ) {
     val palette = LocalSoftPalette.current
     var newFolderName by remember { mutableStateOf("") }
+    val currentFolder = breadcrumbs.lastOrNull() ?: DriveFolder("root", "Mi unidad", null)
 
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = palette.surface,
-        title = { Text("Carpeta de destino en Drive") },
+        title = { Text("Carpeta raíz en Google Drive") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                // Navigation bar + clickable breadcrumbs
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (breadcrumbs.size > 1) {
+                        IconButton(
+                            onClick = onNavigateUp,
+                            modifier = Modifier.size(34.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = "Subir carpeta",
+                                tint = palette.primary,
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .horizontalScroll(rememberScrollState()),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        breadcrumbs.forEachIndexed { index, crumb ->
+                            if (index > 0) {
+                                Text(
+                                    text = " / ",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = palette.textSecondary,
+                                )
+                            }
+                            Text(
+                                text = crumb.name,
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontWeight = if (index == breadcrumbs.lastIndex) FontWeight.Bold else FontWeight.Medium,
+                                ),
+                                color = if (index == breadcrumbs.lastIndex) palette.primary else palette.textSecondary,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable { onNavigateBreadcrumb(index) }
+                                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                }
+
+                // Current folder selection card
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(SoftRadius.Control))
+                        .background(palette.primaryContainer)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.FolderOpen,
+                            contentDescription = null,
+                            tint = palette.primary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Column {
+                            Text(
+                                text = currentBrowsePath,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = palette.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "Carpeta actual",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = palette.textSecondary,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Button(
+                        onClick = onSelectCurrentFolder,
+                        enabled = !isCreating,
+                        shape = RoundedCornerShape(SoftRadius.Pill),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    ) {
+                        Text("Usar esta", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+
                 if (isLoading || isCreating) {
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 }
+
                 if (!errorMessage.isNullOrBlank()) {
                     Text(
                         text = errorMessage,
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodySmall,
                         color = palette.coral,
                     )
+                    if (needsReauth) {
+                        OutlinedButton(
+                            onClick = onReauthorizeDrive,
+                            shape = RoundedCornerShape(SoftRadius.Pill),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("Autorizar Google Drive")
+                        }
+                    }
                 }
-                if (folders.isEmpty() && !isLoading) {
+
+                if (folders.isEmpty() && !isLoading && errorMessage.isNullOrBlank()) {
                     Text(
-                        text = "Con el permiso seguro drive.file solo aparecen carpetas creadas por Ext2Drive. Escribe un nombre abajo para crearla en tu unidad.",
-                        style = MaterialTheme.typography.bodyMedium,
+                        text = "No hay subcarpetas dentro de \"${currentFolder.name}\". Puedes usarla como destino o crear una nueva abajo.",
+                        style = MaterialTheme.typography.bodySmall,
                         color = palette.textSecondary,
                     )
                 }
-                folders.forEach { folder ->
-                    Row(
+
+                if (folders.isNotEmpty()) {
+                    LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(SoftRadius.Control))
-                            .clickable { onSelect(folder) }
-                            .padding(vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                            .heightIn(min = 80.dp, max = 210.dp),
                     ) {
-                        RadioButton(
-                            selected = folder.id == selectedFolderId,
-                            onClick = { onSelect(folder) },
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(folder.name, style = MaterialTheme.typography.titleMedium)
+                        items(folders, key = { it.id }) { folder ->
+                            val isSelected = folder.id == selectedFolderId
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(SoftRadius.Control))
+                                    .clickable(enabled = !isLoading && !isCreating) {
+                                        onEnterFolder(folder)
+                                    }
+                                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Folder,
+                                    contentDescription = null,
+                                    tint = palette.teal,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    text = folder.name,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = palette.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                IconButton(
+                                    onClick = { onSelectSubfolder(folder) },
+                                    modifier = Modifier.size(34.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = if (isSelected) Icons.Rounded.CheckCircle else Icons.Rounded.CheckCircleOutline,
+                                        contentDescription = "Seleccionar carpeta",
+                                        tint = if (isSelected) palette.primary else palette.textSecondary,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                    contentDescription = "Abrir subcarpeta",
+                                    tint = palette.textSecondary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
                     }
                 }
+
                 HorizontalDivider(color = palette.border)
                 OutlinedTextField(
                     value = newFolderName,
                     onValueChange = { newFolderName = it },
-                    label = { Text("Crear nueva carpeta") },
+                    label = { Text("Nueva carpeta en ${currentFolder.name}") },
                     singleLine = true,
                     enabled = !isCreating,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Button(
-                    onClick = {
-                        val candidate = newFolderName.trim()
-                        if (candidate.isNotEmpty()) {
-                            onCreateFolder(candidate)
-                            newFolderName = ""
-                        }
-                    },
-                    enabled = newFolderName.isNotBlank() && !isCreating,
-                    shape = RoundedCornerShape(SoftRadius.Pill),
+                Row(
                     modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Icon(Icons.Rounded.CreateNewFolder, contentDescription = null)
-                    Spacer(Modifier.width(6.dp))
-                    Text(if (isCreating) "Creando carpeta..." else "Crear y seleccionar")
+                    OutlinedButton(
+                        onClick = {
+                            val candidate = newFolderName.trim()
+                            if (candidate.isNotEmpty()) {
+                                onCreateFolder(candidate, false)
+                                newFolderName = ""
+                            }
+                        },
+                        enabled = newFolderName.isNotBlank() && !isCreating,
+                        shape = RoundedCornerShape(SoftRadius.Pill),
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                    ) {
+                        Text("Crear aquí", maxLines = 1)
+                    }
+                    Button(
+                        onClick = {
+                            val candidate = newFolderName.trim()
+                            if (candidate.isNotEmpty()) {
+                                onCreateFolder(candidate, true)
+                                newFolderName = ""
+                            }
+                        },
+                        enabled = newFolderName.isNotBlank() && !isCreating,
+                        shape = RoundedCornerShape(SoftRadius.Pill),
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                    ) {
+                        Icon(Icons.Rounded.CreateNewFolder, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(if (isCreating) "Creando..." else "Crear y usar", maxLines = 1)
+                    }
                 }
             }
         },

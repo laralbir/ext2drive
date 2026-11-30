@@ -30,6 +30,7 @@ import kotlin.coroutines.resumeWithException
 
 @Serializable
 private data class DriveFileListResponse(
+    val nextPageToken: String? = null,
     val files: List<DriveFileDto> = emptyList(),
 )
 
@@ -76,28 +77,45 @@ class GoogleDriveRestClient(
 
     override suspend fun listFolders(parentFolderId: String): List<DriveFolder> = withContext(Dispatchers.IO) {
         val query = "'${escapeQuery(parentFolderId)}' in parents and mimeType = '$FOLDER_MIME_TYPE' and trashed = false"
-        val url = "$apiBaseUrl/files".toHttpUrl().newBuilder()
-            .addQueryParameter("q", query)
-            .addQueryParameter("fields", "files(id,name,parents)")
-            .addQueryParameter("orderBy", "name")
-            .addQueryParameter("pageSize", "100")
-            .build()
+        val collected = mutableListOf<DriveFolder>()
+        var pageToken: String? = null
+        var pageCount = 0
 
-        val body = executeWithAuthRetry { token ->
-            Request.Builder()
-                .url(url)
-                .header("Authorization", "Bearer $token")
-                .get()
-                .build()
-        }
-        val parsed = json.decodeFromString<DriveFileListResponse>(body)
-        parsed.files.map { dto ->
-            DriveFolder(
-                id = dto.id,
-                name = dto.name,
-                parentId = dto.parents.firstOrNull(),
+        do {
+            val urlBuilder = "$apiBaseUrl/files".toHttpUrl().newBuilder()
+                .addQueryParameter("q", query)
+                .addQueryParameter("fields", "nextPageToken,files(id,name,parents)")
+                .addQueryParameter("orderBy", "name")
+                .addQueryParameter("pageSize", "100")
+                .addQueryParameter("supportsAllDrives", "true")
+                .addQueryParameter("includeItemsFromAllDrives", "true")
+            if (!pageToken.isNullOrBlank()) {
+                urlBuilder.addQueryParameter("pageToken", pageToken)
+            }
+            val url = urlBuilder.build()
+
+            val body = executeWithAuthRetry { token ->
+                Request.Builder()
+                    .url(url)
+                    .header("Authorization", "Bearer $token")
+                    .get()
+                    .build()
+            }
+            val parsed = json.decodeFromString<DriveFileListResponse>(body)
+            collected.addAll(
+                parsed.files.map { dto ->
+                    DriveFolder(
+                        id = dto.id,
+                        name = dto.name,
+                        parentId = dto.parents.firstOrNull() ?: parentFolderId,
+                    )
+                },
             )
-        }
+            pageToken = parsed.nextPageToken
+            pageCount++
+        } while (!pageToken.isNullOrBlank() && pageCount < MAX_FOLDER_PAGES)
+
+        collected
     }
 
     override suspend fun ensureFolderPath(rootFolderId: String, subPath: String): DriveFolder =
@@ -123,6 +141,8 @@ class GoogleDriveRestClient(
                 .addQueryParameter("q", query)
                 .addQueryParameter("fields", "files(id,name,parents,size,md5Checksum,modifiedTime)")
                 .addQueryParameter("pageSize", "1000")
+                .addQueryParameter("supportsAllDrives", "true")
+                .addQueryParameter("includeItemsFromAllDrives", "true")
                 .build()
 
             val body = executeWithAuthRetry { token ->
@@ -147,9 +167,9 @@ class GoogleDriveRestClient(
     ): DriveFileMetadata = withContext(Dispatchers.IO) {
         val isOverwrite = !existingFileIdToOverwrite.isNullOrBlank()
         val initUrl = if (isOverwrite) {
-            "$uploadBaseUrl/files/$existingFileIdToOverwrite?uploadType=resumable&fields=id,name,parents,size,md5Checksum,modifiedTime"
+            "$uploadBaseUrl/files/$existingFileIdToOverwrite?uploadType=resumable&supportsAllDrives=true&fields=id,name,parents,size,md5Checksum,modifiedTime"
         } else {
-            "$uploadBaseUrl/files?uploadType=resumable&fields=id,name,parents,size,md5Checksum,modifiedTime"
+            "$uploadBaseUrl/files?uploadType=resumable&supportsAllDrives=true&fields=id,name,parents,size,md5Checksum,modifiedTime"
         }
 
         val metadataPayload = if (isOverwrite) {
@@ -222,6 +242,8 @@ class GoogleDriveRestClient(
             .addQueryParameter("q", query)
             .addQueryParameter("fields", "files(id,name,parents)")
             .addQueryParameter("pageSize", "1")
+            .addQueryParameter("supportsAllDrives", "true")
+            .addQueryParameter("includeItemsFromAllDrives", "true")
             .build()
 
         val body = executeWithAuthRetry { token ->
@@ -245,7 +267,7 @@ class GoogleDriveRestClient(
         )
         val body = executeWithAuthRetry { token ->
             Request.Builder()
-                .url("$apiBaseUrl/files?fields=id,name,parents")
+                .url("$apiBaseUrl/files?supportsAllDrives=true&fields=id,name,parents")
                 .header("Authorization", "Bearer $token")
                 .post(payload.toRequestBody(jsonMediaType))
                 .build()
@@ -371,5 +393,6 @@ class GoogleDriveRestClient(
 
     companion object {
         const val FOLDER_MIME_TYPE = "application/vnd.google-apps.folder"
+        private const val MAX_FOLDER_PAGES = 10
     }
 }

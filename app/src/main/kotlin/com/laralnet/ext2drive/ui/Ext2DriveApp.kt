@@ -3,6 +3,7 @@ package com.laralnet.ext2drive.ui
 import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -14,6 +15,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.FolderOpen
@@ -29,14 +33,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
-import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -44,8 +47,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.laralnet.ext2drive.domain.ByteFormatter
 import com.laralnet.ext2drive.domain.model.AppUpdateState
@@ -128,6 +138,8 @@ fun Ext2DriveApp(
 
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val isTablet = maxWidth >= 600.dp
+            val isCompactLandscape = isTablet && maxHeight < 500.dp
+            val railWidth = if (isCompactLandscape) 64.dp else 72.dp
 
             Scaffold(
                 containerColor = palette.canvas,
@@ -164,29 +176,12 @@ fun Ext2DriveApp(
                         .padding(innerPadding),
                 ) {
                     if (isTablet && showTopLevelNav) {
-                        NavigationRail(
-                            containerColor = palette.surface,
-                            modifier = Modifier
-                                .fillMaxHeight()
-                                .background(palette.surface),
-                        ) {
-                            navItems.forEach { (dest, label, icon) ->
-                                val selected = uiState.currentDestination == dest
-                                NavigationRailItem(
-                                    selected = selected,
-                                    onClick = { viewModel.navigateTo(dest) },
-                                    icon = { Icon(icon, contentDescription = label) },
-                                    label = { Text(label) },
-                                    colors = NavigationRailItemDefaults.colors(
-                                        selectedIconColor = palette.primary,
-                                        selectedTextColor = palette.primary,
-                                        indicatorColor = palette.primaryContainer,
-                                        unselectedIconColor = palette.textSecondary,
-                                        unselectedTextColor = palette.textSecondary,
-                                    ),
-                                )
-                            }
-                        }
+                        CompactNavigationRail(
+                            navItems = navItems,
+                            currentDestination = uiState.currentDestination,
+                            railWidth = railWidth,
+                            onNavigate = viewModel::navigateTo,
+                        )
                     }
 
                     Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
@@ -230,9 +225,13 @@ fun Ext2DriveApp(
                                 uiState = uiState,
                                 onConnectGoogleDrive = viewModel::connectGoogleDriveAccount,
                                 onEnableDemoAccount = viewModel::enableDemoAccount,
+                                onOpenDriveFolderBrowser = viewModel::openDriveFolderBrowser,
+                                onEnterDriveFolder = viewModel::enterDriveFolder,
+                                onNavigateDriveUp = viewModel::navigateDriveFolderUp,
+                                onNavigateDriveBreadcrumb = viewModel::navigateDriveBreadcrumb,
+                                onSelectCurrentDriveFolder = viewModel::selectCurrentBrowseFolder,
                                 onSelectDriveFolder = viewModel::selectDriveRootFolder,
                                 onCreateDriveFolder = viewModel::createAndSelectDriveFolder,
-                                onRefreshDriveFolders = viewModel::refreshDriveFolders,
                                 onNetworkPolicyChange = viewModel::updateNetworkPolicy,
                                 onBackupModeChange = viewModel::updateBackupMode,
                                 onMaxConcurrentUploadsChange = viewModel::updateMaxConcurrentUploads,
@@ -338,6 +337,72 @@ private fun ExternalVolumeDetectedDialog(
             }
         },
     )
+}
+
+@Composable
+private fun CompactNavigationRail(
+    navItems: List<Triple<AppDestination, String, ImageVector>>,
+    currentDestination: AppDestination,
+    railWidth: Dp,
+    onNavigate: (AppDestination) -> Unit,
+) {
+    val palette = LocalSoftPalette.current
+    Surface(
+        color = palette.surface,
+        modifier = Modifier
+            .width(railWidth)
+            .fillMaxHeight(),
+    ) {
+        Row(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .padding(vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                navItems.forEach { (dest, label, icon) ->
+                    val selected = currentDestination == dest
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 6.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { onNavigate(dest) }
+                            .padding(vertical = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(width = 44.dp, height = 30.dp)
+                                .clip(RoundedCornerShape(15.dp))
+                                .background(if (selected) palette.primaryContainer else Color.Transparent),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = label,
+                                tint = if (selected) palette.primary else palette.textSecondary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            ),
+                            color = if (selected) palette.primary else palette.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Clip,
+                        )
+                    }
+                }
+            }
+            VerticalDivider(thickness = 1.dp, color = palette.border)
+        }
+    }
 }
 
 @Composable
