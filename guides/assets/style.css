@@ -218,6 +218,10 @@ main {
   margin: 0 auto;
 }
 
+.screenshot-frame.landscape img {
+  max-width: 100%;
+}
+
 .screenshot-caption {
   margin-top: 8px;
   font-size: 0.85rem;
