@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -14,8 +15,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Backup
@@ -102,267 +105,176 @@ fun BackupScreen(
         else -> null
     }
 
-    LazyColumn(
+    Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(palette.canvas),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 18.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+            .background(palette.canvas)
+            .padding(horizontal = 20.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Estado del Backup",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = palette.textPrimary,
-                    )
-                    Text(
-                        text = "Transferencias en segundo plano hacia Google Drive",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = palette.textSecondary,
-                    )
-                }
-                progress?.currentOriginFolder?.let { origin ->
-                    Spacer(Modifier.width(8.dp))
-                    CameraBrandBadge(originKey = origin, displayLabel = origin.uppercase())
-                }
+        // Pinned top header (never scrolls)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Estado del Backup",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = palette.textPrimary,
+                )
+                Text(
+                    text = "Transferencias en segundo plano hacia Google Drive",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = palette.textSecondary,
+                )
             }
-        }
-
-        when (backupState) {
-            BackupState.Idle -> {
-                item {
-                    SoftCard {
-                        EmptyStateIllustration(
-                            icon = Icons.Rounded.Backup,
-                            title = "Listo para respaldar",
-                            description = "Inicia una copia completa de tu tarjeta conectada o elige archivos concretos en el Explorador.",
-                            action = {
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Button(
-                                        onClick = onStartFullBackup,
-                                        shape = RoundedCornerShape(SoftRadius.Pill),
-                                    ) {
-                                        Text("Iniciar Backup")
-                                    }
-                                    OutlinedButton(
-                                        onClick = { onNavigate(AppDestination.EXPLORER) },
-                                        shape = RoundedCornerShape(SoftRadius.Pill),
-                                    ) {
-                                        Text("Explorar")
-                                    }
-                                }
-                            },
-                        )
-                    }
-                }
+            progress?.currentOriginFolder?.let { origin ->
+                Spacer(Modifier.width(8.dp))
+                CameraBrandBadge(originKey = origin, displayLabel = origin.uppercase())
             }
-
-            is BackupState.Scanning -> {
-                item {
-                    SoftCard {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 10.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(14.dp),
-                        ) {
-                            FolderScanProgressCard(
-                                scanProgress = backupState.scanProgress,
-                                fallbackLabel = backupState.deviceLabel,
-                            )
-                            Text(
-                                text = "Detectando cámara y comprobando qué archivos ya existen en Google Drive...",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = palette.textSecondary,
-                            )
-                            SdToCloudLoader()
-                            OutlinedButton(
-                                onClick = { showAbortConfirmDialog = true },
-                                shape = RoundedCornerShape(SoftRadius.Pill),
-                            ) {
-                                Text("Cancelar")
-                            }
-                        }
-                    }
-                }
-            }
-
-            is BackupState.Failed -> {
-                item {
-                    SoftCard(
-                        containerColor = palette.coralContainer,
-                        borderColor = palette.coral.copy(alpha = 0.4f),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.ErrorOutline,
-                                contentDescription = null,
-                                tint = palette.coral,
-                                modifier = Modifier.size(30.dp),
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = backupState.error.title,
-                                    style = MaterialTheme.typography.titleLarge,
-                                    color = palette.textPrimary,
-                                )
-                                Text(
-                                    text = backupState.error.userMessage,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = palette.textPrimary,
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(10.dp))
-                        Text(
-                            text = "Qué hacer: ${backupState.error.suggestedAction}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = palette.textSecondary,
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = backupState.error.technicalDetail,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = palette.textSecondary,
-                        )
-                        Spacer(Modifier.height(14.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Button(
-                                onClick = onStartFullBackup,
-                                shape = RoundedCornerShape(SoftRadius.Pill),
-                            ) {
-                                Text("Reintentar")
-                            }
-                            OutlinedButton(
-                                onClick = { onNavigate(AppDestination.LOGS) },
-                                shape = RoundedCornerShape(SoftRadius.Pill),
-                            ) {
-                                Text("Ver log")
-                            }
-                            TextButton(onClick = onResetToIdle) {
-                                Text("Cerrar")
-                            }
-                        }
-                    }
-                }
-            }
-
-            is BackupState.Completed -> {
-                item {
-                    SoftCard(
-                        containerColor = palette.tealContainer,
-                        borderColor = palette.teal.copy(alpha = 0.45f),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.CheckCircle,
-                                contentDescription = null,
-                                tint = palette.teal,
-                                modifier = Modifier.size(32.dp),
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "¡Backup completado en ${backupState.originFolder}!",
-                                    style = MaterialTheme.typography.titleLarge,
-                                    color = palette.textPrimary,
-                                )
-                                Text(
-                                    text = "${backupState.progress.completedFiles} subidos · ${backupState.progress.skippedFiles} omitidos · ${ByteFormatter.formatBytes(backupState.progress.uploadedBytes)}",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = palette.textSecondary,
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(12.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Button(
-                                onClick = onResetToIdle,
-                                shape = RoundedCornerShape(SoftRadius.Pill),
-                            ) {
-                                Text("Listo")
-                            }
-                            OutlinedButton(
-                                onClick = onStartFullBackup,
-                                shape = RoundedCornerShape(SoftRadius.Pill),
-                            ) {
-                                Text("Comprobar de nuevo")
-                            }
-                        }
-                    }
-                }
-            }
-
-            is BackupState.Aborted -> {
-                item {
-                    SoftCard(
-                        containerColor = palette.amberContainer,
-                        borderColor = palette.amber.copy(alpha = 0.4f),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = palette.amber)
-                            Column {
-                                Text("Backup abortado por el usuario", style = MaterialTheme.typography.titleMedium)
-                                Text(
-                                    "Los archivos que ya se habían completado siguen a salvo en Drive.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = palette.textSecondary,
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(10.dp))
-                        Button(onClick = onResetToIdle, shape = RoundedCornerShape(SoftRadius.Pill)) {
-                            Text("Volver")
-                        }
-                    }
-                }
-            }
-
-            else -> Unit
         }
 
         if (progress != null && progress.totalFiles > 0) {
-            item {
-                if (isTablet) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    ) {
-                        TelemetryOverviewCard(
-                            progress = progress,
-                            isUploading = backupState is BackupState.Uploading,
-                            onAbortBackup = { showAbortConfirmDialog = true },
-                            modifier = Modifier.weight(1f),
-                        )
-                        QueueCard(
-                            queue = progress.queue,
-                            modifier = Modifier.weight(1.3f),
-                        )
+            // Optional pinned terminal status banner above telemetry
+            when (backupState) {
+                is BackupState.Failed -> BackupFailedCard(
+                    state = backupState,
+                    onRetry = onStartFullBackup,
+                    onOpenLogs = { onNavigate(AppDestination.LOGS) },
+                    onDismiss = onResetToIdle,
+                )
+                is BackupState.Completed -> BackupCompletedCard(
+                    state = backupState,
+                    onDone = onResetToIdle,
+                    onRecheck = onStartFullBackup,
+                )
+                is BackupState.Aborted -> BackupAbortedCard(onResetToIdle = onResetToIdle)
+                else -> Unit
+            }
+
+            if (isTablet) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    TelemetryOverviewCard(
+                        progress = progress,
+                        isUploading = backupState is BackupState.Uploading,
+                        onAbortBackup = { showAbortConfirmDialog = true },
+                        modifier = Modifier.weight(0.95f),
+                    )
+                    QueueCard(
+                        queue = progress.queue,
+                        completedCount = progress.completedFiles,
+                        filesToUpload = progress.filesToUpload,
+                        skippedCount = progress.skippedFiles,
+                        modifier = Modifier
+                            .weight(1.35f)
+                            .fillMaxHeight(),
+                    )
+                }
+            } else {
+                // Telemetry card is pinned; ONLY QueueCard scrolls below it
+                TelemetryOverviewCard(
+                    progress = progress,
+                    isUploading = backupState is BackupState.Uploading,
+                    onAbortBackup = { showAbortConfirmDialog = true },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                QueueCard(
+                    queue = progress.queue,
+                    completedCount = progress.completedFiles,
+                    filesToUpload = progress.filesToUpload,
+                    skippedCount = progress.skippedFiles,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                )
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                when (backupState) {
+                    BackupState.Idle -> {
+                        SoftCard {
+                            EmptyStateIllustration(
+                                icon = Icons.Rounded.Backup,
+                                title = "Listo para respaldar",
+                                description = "Inicia una copia completa de tu tarjeta conectada o elige archivos concretos en el Explorador.",
+                                action = {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Button(
+                                            onClick = onStartFullBackup,
+                                            shape = RoundedCornerShape(SoftRadius.Pill),
+                                        ) {
+                                            Text("Iniciar Backup")
+                                        }
+                                        OutlinedButton(
+                                            onClick = { onNavigate(AppDestination.EXPLORER) },
+                                            shape = RoundedCornerShape(SoftRadius.Pill),
+                                        ) {
+                                            Text("Explorar")
+                                        }
+                                    }
+                                },
+                            )
+                        }
                     }
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        TelemetryOverviewCard(
-                            progress = progress,
-                            isUploading = backupState is BackupState.Uploading,
-                            onAbortBackup = { showAbortConfirmDialog = true },
-                        )
-                        QueueCard(queue = progress.queue)
+
+                    is BackupState.Scanning -> {
+                        SoftCard {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 10.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(14.dp),
+                            ) {
+                                FolderScanProgressCard(
+                                    scanProgress = backupState.scanProgress,
+                                    fallbackLabel = backupState.deviceLabel,
+                                )
+                                Text(
+                                    text = "Detectando cámara y comprobando qué archivos ya existen en Google Drive...",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = palette.textSecondary,
+                                )
+                                SdToCloudLoader()
+                                OutlinedButton(
+                                    onClick = { showAbortConfirmDialog = true },
+                                    shape = RoundedCornerShape(SoftRadius.Pill),
+                                ) {
+                                    Text("Cancelar")
+                                }
+                            }
+                        }
                     }
+
+                    is BackupState.Failed -> BackupFailedCard(
+                        state = backupState,
+                        onRetry = onStartFullBackup,
+                        onOpenLogs = { onNavigate(AppDestination.LOGS) },
+                        onDismiss = onResetToIdle,
+                    )
+
+                    is BackupState.Completed -> BackupCompletedCard(
+                        state = backupState,
+                        onDone = onResetToIdle,
+                        onRecheck = onStartFullBackup,
+                    )
+
+                    is BackupState.Aborted -> BackupAbortedCard(onResetToIdle = onResetToIdle)
+
+                    else -> Unit
                 }
             }
         }
@@ -422,6 +334,154 @@ fun BackupScreen(
 }
 
 @Composable
+private fun BackupFailedCard(
+    state: BackupState.Failed,
+    onRetry: () -> Unit,
+    onOpenLogs: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val palette = LocalSoftPalette.current
+    SoftCard(
+        containerColor = palette.coralContainer,
+        borderColor = palette.coral.copy(alpha = 0.4f),
+        contentPadding = 14.dp,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.ErrorOutline,
+                contentDescription = null,
+                tint = palette.coral,
+                modifier = Modifier.size(26.dp),
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = state.error.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = palette.textPrimary,
+                )
+                Text(
+                    text = "${state.error.userMessage} ${state.error.suggestedAction}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.textSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = onRetry,
+                shape = RoundedCornerShape(SoftRadius.Pill),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+            ) {
+                Text("Reintentar")
+            }
+            OutlinedButton(
+                onClick = onOpenLogs,
+                shape = RoundedCornerShape(SoftRadius.Pill),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+            ) {
+                Text("Ver log")
+            }
+            TextButton(onClick = onDismiss) {
+                Text("Cerrar")
+            }
+        }
+    }
+}
+
+@Composable
+private fun BackupCompletedCard(
+    state: BackupState.Completed,
+    onDone: () -> Unit,
+    onRecheck: () -> Unit,
+) {
+    val palette = LocalSoftPalette.current
+    SoftCard(
+        containerColor = palette.tealContainer,
+        borderColor = palette.teal.copy(alpha = 0.45f),
+        contentPadding = 14.dp,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.CheckCircle,
+                contentDescription = null,
+                tint = palette.teal,
+                modifier = Modifier.size(26.dp),
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "¡Backup completado en ${state.originFolder}!",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = palette.textPrimary,
+                )
+                Text(
+                    text = "${state.progress.completedFiles} subidos · ${state.progress.skippedFiles} omitidos · ${ByteFormatter.formatBytes(state.progress.uploadedBytes)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.textSecondary,
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = onDone,
+                shape = RoundedCornerShape(SoftRadius.Pill),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+            ) {
+                Text("Listo")
+            }
+            OutlinedButton(
+                onClick = onRecheck,
+                shape = RoundedCornerShape(SoftRadius.Pill),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+            ) {
+                Text("Comprobar de nuevo")
+            }
+        }
+    }
+}
+
+@Composable
+private fun BackupAbortedCard(onResetToIdle: () -> Unit) {
+    val palette = LocalSoftPalette.current
+    SoftCard(
+        containerColor = palette.amberContainer,
+        borderColor = palette.amber.copy(alpha = 0.4f),
+        contentPadding = 14.dp,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = palette.amber)
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Backup abortado por el usuario", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Los archivos ya completados siguen a salvo en Drive.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.textSecondary,
+                )
+            }
+            OutlinedButton(
+                onClick = onResetToIdle,
+                shape = RoundedCornerShape(SoftRadius.Pill),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+            ) {
+                Text("Volver")
+            }
+        }
+    }
+}
+
+@Composable
 private fun TelemetryOverviewCard(
     progress: BackupProgress,
     isUploading: Boolean,
@@ -429,89 +489,107 @@ private fun TelemetryOverviewCard(
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalSoftPalette.current
-    SoftCard(modifier = modifier) {
-        Box(
+    SoftCard(modifier = modifier, contentPadding = 14.dp) {
+        Row(
             modifier = Modifier.fillMaxWidth(),
-            contentAlignment = Alignment.Center,
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             RadialProgressRing(
                 progress = progress.fraction,
                 percentageText = "${progress.percentage}%",
-                subtitle = "${progress.completedFiles}/${progress.totalFiles} archivos",
+                subtitle = "${progress.completedFiles}/${progress.filesToUpload}",
+                ringSize = 104.dp,
+                strokeWidth = 9.dp,
             )
-        }
 
-        if (isUploading && progress.maxConcurrentUploads > 1) {
-            Spacer(Modifier.height(10.dp))
-            Box(
-                modifier = Modifier.fillMaxWidth(),
-                contentAlignment = Alignment.Center,
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                StatusPill(
-                    text = "${progress.activeUploadsCount.coerceAtLeast(1)}/${progress.maxConcurrentUploads} subiendo en paralelo",
-                    containerColor = palette.primaryContainer,
-                    contentColor = palette.primary,
+                TelemetryBox(
+                    label = "TRANSFERIDO",
+                    value = "${ByteFormatter.formatBytes(progress.uploadedBytes)} / ${ByteFormatter.formatBytes(progress.totalBytes)}",
+                    modifier = Modifier.fillMaxWidth(),
+                    compact = true,
                 )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    TelemetryBox(
+                        label = "VELOCIDAD",
+                        value = ByteFormatter.formatSpeed(progress.speedBytesPerSecond),
+                        modifier = Modifier.weight(1f),
+                        compact = true,
+                    )
+                    TelemetryBox(
+                        label = "TIEMPO REST.",
+                        value = ByteFormatter.formatDuration(progress.estimatedRemainingSeconds),
+                        modifier = Modifier.weight(1f),
+                        compact = true,
+                    )
+                }
             }
         }
 
-        Spacer(Modifier.height(18.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            TelemetryBox(
-                label = "TRANSFERIDO",
-                value = "${ByteFormatter.formatBytes(progress.uploadedBytes)} / ${ByteFormatter.formatBytes(progress.totalBytes)}",
-                modifier = Modifier.weight(1.2f),
-            )
-            TelemetryBox(
-                label = "VELOCIDAD",
-                value = ByteFormatter.formatSpeed(progress.speedBytesPerSecond),
-                modifier = Modifier.weight(0.9f),
-            )
-            TelemetryBox(
-                label = "TIEMPO REST.",
-                value = ByteFormatter.formatDuration(progress.estimatedRemainingSeconds),
-                modifier = Modifier.weight(0.9f),
-            )
-        }
-
         if (isUploading) {
-            Spacer(Modifier.height(14.dp))
-            Button(
-                onClick = onAbortBackup,
+            Spacer(Modifier.height(12.dp))
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(SoftRadius.Pill),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = palette.coral,
-                    contentColor = Color.White,
-                ),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Rounded.StopCircle, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text("Abortar Backup")
+                if (progress.maxConcurrentUploads > 1) {
+                    StatusPill(
+                        text = "${progress.activeUploadsCount.coerceAtLeast(1)}/${progress.maxConcurrentUploads} en paralelo",
+                        containerColor = palette.primaryContainer,
+                        contentColor = palette.primary,
+                    )
+                }
+                Button(
+                    onClick = onAbortBackup,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(SoftRadius.Pill),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = palette.coral,
+                        contentColor = Color.White,
+                    ),
+                ) {
+                    Icon(Icons.Rounded.StopCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = if (progress.maxConcurrentUploads > 1) "Abortar" else "Abortar Backup",
+                        maxLines = 1,
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-private fun TelemetryBox(label: String, value: String, modifier: Modifier = Modifier) {
+private fun TelemetryBox(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false,
+) {
     val palette = LocalSoftPalette.current
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(SoftRadius.Control))
             .background(palette.surfaceWell)
-            .padding(10.dp),
+            .padding(horizontal = if (compact) 10.dp else 10.dp, vertical = if (compact) 7.dp else 10.dp),
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
             color = palette.textSecondary,
+            maxLines = 1,
         )
-        Spacer(Modifier.height(3.dp))
+        Spacer(Modifier.height(2.dp))
         Text(
             text = value,
             style = MaterialTheme.typography.labelLarge.copy(
@@ -528,28 +606,58 @@ private fun TelemetryBox(label: String, value: String, modifier: Modifier = Modi
 @Composable
 private fun QueueCard(
     queue: List<FileTransferProgress>,
+    completedCount: Int,
+    filesToUpload: Int,
+    skippedCount: Int,
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalSoftPalette.current
-    SoftCard(modifier = modifier, contentPadding = 0.dp) {
-        Text(
-            text = "Cola de archivos (${queue.size})",
-            style = MaterialTheme.typography.titleMedium,
-            color = palette.textPrimary,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-        )
-        HorizontalDivider(color = palette.border)
-        val sortedQueue = queue.sortedBy { item ->
-            when (item.status) {
-                FileQueueStatus.UPLOADING -> 0
-                FileQueueStatus.FAILED -> 1
-                FileQueueStatus.PENDING -> 2
-                FileQueueStatus.COMPLETED -> 3
-                FileQueueStatus.SKIPPED -> 4
-            }
+    val sortedQueue = queue.sortedBy { item ->
+        when (item.status) {
+            FileQueueStatus.UPLOADING -> 0
+            FileQueueStatus.FAILED -> 1
+            FileQueueStatus.PENDING -> 2
+            FileQueueStatus.COMPLETED -> 3
+            FileQueueStatus.SKIPPED -> 4
         }
-        Column {
-            sortedQueue.forEachIndexed { idx, item ->
+    }
+
+    SoftCard(modifier = modifier, contentPadding = 0.dp) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Cola de archivos (${queue.size})",
+                style = MaterialTheme.typography.titleMedium,
+                color = palette.textPrimary,
+            )
+            Text(
+                text = buildString {
+                    append("$completedCount/$filesToUpload a subir")
+                    if (skippedCount > 0) append(" · $skippedCount omit.")
+                },
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontFamily = JetBrainsMonoFamily,
+                    fontFeatureSettings = "tnum",
+                ),
+                color = palette.textSecondary,
+            )
+        }
+        HorizontalDivider(color = palette.border)
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            contentPadding = PaddingValues(bottom = 8.dp),
+        ) {
+            itemsIndexed(
+                items = sortedQueue,
+                key = { _, item -> item.relativePath },
+            ) { idx, item ->
                 QueueRow(item)
                 if (idx < sortedQueue.lastIndex) {
                     HorizontalDivider(color = palette.border, thickness = 0.7.dp)

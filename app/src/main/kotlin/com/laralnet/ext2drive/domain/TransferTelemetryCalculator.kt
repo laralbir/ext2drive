@@ -25,6 +25,10 @@ class TransferTelemetryCalculator(
         this.smoothedSpeedBps = 0.0
     }
 
+    fun updateTotalBytes(newTotalBytes: Long) {
+        this.totalBytes = newTotalBytes.coerceAtLeast(0L)
+    }
+
     fun update(uploadedBytes: Long): TelemetrySnapshot {
         val now = clockMillis()
         val elapsedTotalMs = (now - startMillis).coerceAtLeast(1L)

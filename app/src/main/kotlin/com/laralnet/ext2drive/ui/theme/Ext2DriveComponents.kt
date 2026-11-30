@@ -188,20 +188,28 @@ fun RadialProgressRing(
                 style = Stroke(width = stroke, cap = StrokeCap.Round),
             )
         }
+        val isCompactRing = ringSize <= 116.dp
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
                 text = percentageText,
-                style = MaterialTheme.typography.headlineLarge.copy(
+                style = (if (isCompactRing) {
+                    MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                } else {
+                    MaterialTheme.typography.headlineLarge
+                }).copy(
                     fontFamily = JetBrainsMonoFamily,
                     fontFeatureSettings = "tnum",
                 ),
                 color = palette.textPrimary,
+                maxLines = 1,
             )
-            Spacer(modifier = Modifier.height(2.dp))
+            Spacer(modifier = Modifier.height(if (isCompactRing) 1.dp else 2.dp))
             Text(
                 text = subtitle,
-                style = MaterialTheme.typography.labelMedium,
+                style = if (isCompactRing) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium,
                 color = palette.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
