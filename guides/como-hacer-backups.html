@@ -32,10 +32,10 @@
 
     <section class="step-card with-shot">
       <div>
-        <h2><span class="step-number">1</span> Copiar toda la tarjeta o elegir archivos</h2>
-        <p>En <strong>Inicio</strong> verás cuánto ocupan tus fotos y vídeos, y qué cámara ha reconocido la app (por ejemplo, <strong>NIKON</strong>, <strong>GOPRO</strong> o <strong>INSTA360</strong>).</p>
+        <h2><span class="step-number">1</span> Conecta la tarjeta, revisa el escaneo y elige qué subir</h2>
+        <p>Al enchufar un lector SD o USB, Ext2Drive lo detecta automáticamente y analiza sus carpetas mostrando una tarjeta con el <strong>porcentaje de escaneo en vivo</strong>, carpetas leídas y megas encontrados.</p>
         <ul>
-          <li>Si quieres copiarlo todo, pulsa <strong>Hacer Backup</strong> directamente.</li>
+          <li>En <strong>Inicio</strong> verás el resumen de tu cámara detectada (<strong>NIKON</strong>, <strong>GOPRO</strong>, <strong>INSTA360</strong>...). Pulsa <strong>Hacer Backup</strong> para copiar todo lo nuevo.</li>
           <li>Si solo quieres guardar algunas carpetas o archivos concretos, entra en <strong>Explorar</strong>, marca sus casillas y toca <strong>Subir selección</strong>.</li>
         </ul>
         <div class="callout tip">
@@ -51,27 +51,43 @@
 
     <section class="step-card with-shot">
       <div>
-        <h2><span class="step-number">2</span> Sigue el progreso (incluso con la app minimizada)</h2>
-        <p>Una vez empieza la copia, Ext2Drive sigue trabajando en segundo plano aunque cambies de aplicación o apagues la pantalla.</p>
+        <h2><span class="step-number">2</span> Sigue la subida en paralelo y desliza solo la cola</h2>
+        <p>Ext2Drive sube varios archivos a la vez (3 por defecto, configurable en Ajustes) y mantiene la vista limpia incluso con miles de fotos:</p>
         <ul>
-          <li>Verás el <strong>porcentaje exacto</strong> en el círculo central.</li>
-          <li>Los <strong>megas o gigas subidos</strong> frente al total, la <strong>velocidad</strong> (MB/s) y el <strong>tiempo estimado restante</strong>.</li>
-          <li>En la barra de notificaciones de Android tendrás esa misma información y un botón <strong>Abortar</strong> por si decides parar en cualquier momento.</li>
+          <li><strong>Cabecera fija siempre visible:</strong> arriba quedan fijos el anillo compacto de porcentaje, <strong>Transferido</strong>, <strong>Velocidad</strong>, <strong>Tiempo restante</strong> y el aviso de cuántas transferencias simultáneas hay activas.</li>
+          <li><strong>Scroll solo en la cola de archivos:</strong> desliza únicamente la lista inferior mientras arriba sigues viendo el avance global, con los archivos que se están subiendo fijados primero.</li>
+          <li><strong>Contadores reales al omitir:</strong> cuando la app omite archivos repetidos o eliges <em>Omitir</em> en un conflicto, el contador de <em>archivos por subir</em> y el tiempo estimado se actualizan al instante.</li>
         </ul>
       </div>
       <div class="screenshot-frame">
-        <img src="assets/screenshots/03-backup-progreso.png" alt="Pantalla de progreso y archivos omitidos" />
-        <div class="screenshot-caption">Progreso claro, velocidad, tiempo restante y archivos ya subidos omitidos</div>
+        <img src="assets/screenshots/03-backup-progreso.png" alt="Pantalla compacta de progreso en paralelo y cola desplazable" />
+        <div class="screenshot-caption">Anillo compacto y métricas fijas arriba; cola de subidas paralelas desplazable abajo</div>
       </div>
     </section>
 
     <section class="step-card with-shot">
       <div>
-        <h2><span class="step-number">3</span> ¿Qué pasa si un archivo ya estaba en Drive pero ha cambiado?</h2>
+        <h2><span class="step-number">3</span> Cancela al instante con confirmación segura</h2>
+        <p>Si necesitas parar la copia en medio de la sesión, pulsa el botón rojo <strong>Abortar</strong>:</p>
+        <ul>
+          <li>Se abrirá una <strong>ventana de confirmación</strong> para evitar paradas accidentales si rozas la pantalla sin querer.</li>
+          <li>Al confirmar <strong>Sí, abortar</strong>, las subidas en curso se cortan en cuestión de milisegundos, sin esperar a que termine un archivo gigante ni dejar copias corruptas en Drive.</li>
+          <li>Además, para evitar cerrar la app por error al navegar, si pulsas el botón <em>Atrás</em> del móvil desde Inicio te pedirá pulsarlo dos veces.</li>
+        </ul>
+      </div>
+      <div class="screenshot-frame">
+        <img src="assets/screenshots/11-confirmar-abortar.png" alt="Diálogo de confirmación antes de abortar el backup" />
+        <div class="screenshot-caption">Ventana de confirmación instantánea antes de detener la copia</div>
+      </div>
+    </section>
+
+    <section class="step-card with-shot">
+      <div>
+        <h2><span class="step-number">4</span> ¿Qué pasa si un archivo ya estaba en Drive pero ha cambiado?</h2>
         <p>Si Ext2Drive detecta que un archivo ya existe en Google Drive pero ahora tiene distinto tamaño o una fecha más nueva en tu tarjeta SD, te mostrará una ventana muy sencilla (como en FileZilla) para que decidas:</p>
         <ul>
           <li><strong>Sobreescribir:</strong> sustituye la copia antigua en Drive por la versión nueva.</li>
-          <li><strong>Omitir:</strong> deja intacto el archivo que ya estaba en Drive.</li>
+          <li><strong>Omitir:</strong> deja intacto el archivo que ya estaba en Drive y descuenta ese archivo de los pendientes por subir.</li>
           <li><strong>Renombrar:</strong> guarda ambos añadiendo <code>(2)</code> al nuevo.</li>
           <li><strong>Recordar durante este backup:</strong> puedes marcar <em>"Sobreescribir siempre durante este backup"</em> o <em>"si es más reciente"</em> para no tener que pulsar archivo por archivo.</li>
         </ul>

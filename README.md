@@ -13,11 +13,14 @@
 
 ## ✨ Características principales
 
+- 🔌 **Detección automática USB/SD y escaneo con %**: Detecta automáticamente cuando enchufas una tarjeta SD o unidad USB OTG para solicitar permiso al instante y muestra el progreso exacto (%) durante el análisis de carpetas.
+- 📁 **Navegador de carpetas en Google Drive (sin borrado)**: Explora tus carpetas existentes de Drive con ruta de navegación, selecciona cualquiera como carpeta base o crea nuevas al momento (política estrictamente no destructiva: nunca borra carpetas ni archivos).
 - 🔍 **Detección automática de cámara y procedencia**: Analiza carpetas (`100NCZ50`, `100GOPRO`, `Camera01`...) y extensiones (`.NEF`, `.MP4`, `.insv`, `.insp`) para organizar automáticamente en subcarpetas (`nikon/`, `gopro/`, `insta360/`, etc.). Si no reconoce la tarjeta, te pregunta dónde guardarla y permite crear nuevas reglas.
+- ⚡ **Subida paralela configurable (1–6 archivos)**: Sube hasta 6 archivos en paralelo (3 por defecto) con escritura concurrente segura en SQLite y OkHttp, reduciendo drásticamente los tiempos con RAW y vídeo 4K.
 - 🗂️ **Todo o selección granular**: Haz copia de seguridad de toda la tarjeta con un toque o selecciona carpetas y ficheros individuales.
-- 🔄 **Deduplicación y resolución de conflictos estilo FileZilla**: Omite archivos ya subidos. Si un archivo cambió en la tarjeta SD, te permite decidir: *Sobreescribir*, *Omitir*, *Renombrar*, o aplicar *Sobreescribir siempre durante este backup*, *si es más reciente*, etc.
-- 📊 **Telemetría en vivo y segundo plano**: Progreso en porcentaje, MB/GB subidos, velocidad en MB/s y tiempo estimado (ETA) tanto en pantalla como en la notificación persistente, con botón para **abortar** en cualquier momento y detección segura de desconexión USB.
-- ⚙️ **Totalmente configurable**: Selector de cuenta Google Drive, carpeta destino, solo Wi-Fi o datos móviles, backup automático al conectar o manual, modo claro/oscuro, tamaño de texto configurable y soporte adaptado a smartphone y tablet.
+- 🔄 **Deduplicación y resolución de conflictos estilo FileZilla**: Omite archivos ya subidos (actualizando en vivo los archivos por subir y el ETA). Si un archivo cambió en la tarjeta SD, te permite decidir: *Sobreescribir*, *Omitir*, *Renombrar*, o aplicar *Sobreescribir siempre durante este backup*, *si es más reciente*, etc.
+- 📊 **Vista de progreso fija, telemetría y abortado instantáneo**: Cabecera compacta fija con anillo, MB/GB subidos, velocidad y ETA mientras solo la cola de archivos hace scroll; botón **Abortar** con modal de confirmación y cancelación HTTP inmediata.
+- ⚙️ **Totalmente configurable y adaptable**: Selector de cuenta Google Drive, solo Wi-Fi o datos móviles, backup automático al conectar o manual, modo claro/oscuro, tamaño de texto configurable, doble pulsación *Atrás* para no salir por error y barra lateral compacta en modo horizontal y tablets.
 - 🛡️ **Tolerante a fallos y transparente**: Registro detallado de eventos y errores, versión y listado completo de librerías de terceros open source.
 - 🔄 **Actualizador automático desde GitHub**: Comprueba nuevas versiones firmadas en GitHub Releases con frecuencia configurable (manual, al abrir, diaria o semanal) y descarga opcional solo por Wi-Fi.
 
