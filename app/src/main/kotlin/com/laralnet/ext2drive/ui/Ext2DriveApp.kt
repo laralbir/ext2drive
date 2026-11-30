@@ -20,6 +20,7 @@ import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -49,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import com.laralnet.ext2drive.domain.ByteFormatter
 import com.laralnet.ext2drive.domain.model.AppUpdateState
 import com.laralnet.ext2drive.domain.model.BackupState
+import com.laralnet.ext2drive.domain.model.DetectedRemovableVolume
 import com.laralnet.ext2drive.ui.screens.AboutScreen
 import com.laralnet.ext2drive.ui.screens.BackupScreen
 import com.laralnet.ext2drive.ui.screens.CameraRulesScreen
@@ -282,9 +284,59 @@ fun Ext2DriveApp(
                 )
             }
 
+            val detectedVolume = uiState.pendingExternalVolumePrompt
+            if (detectedVolume != null && !showSplash) {
+                ExternalVolumeDetectedDialog(
+                    volume = detectedVolume,
+                    onSelect = { viewModel.acceptExternalVolumePrompt(detectedVolume) },
+                    onDismiss = { viewModel.dismissExternalVolumePrompt(detectedVolume) },
+                )
+            }
+
             Ext2DriveSplashOverlay(visible = showSplash)
         }
     }
+}
+
+@Composable
+private fun ExternalVolumeDetectedDialog(
+    volume: DetectedRemovableVolume,
+    onSelect: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val palette = LocalSoftPalette.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = palette.surface,
+        icon = { Icon(Icons.Rounded.Usb, contentDescription = null, tint = palette.primary) },
+        title = { Text("Almacenamiento externo detectado") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Se ha conectado \"${volume.label}\". ¿Quieres seleccionarlo ahora para analizar su contenido y preparar el backup?",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = palette.textPrimary,
+                )
+                if (!volume.isAlreadyAuthorized) {
+                    Text(
+                        text = "Se abrirá el selector de Android en esta unidad para que concedas acceso a su carpeta raíz o DCIM.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = palette.textSecondary,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = onSelect) {
+                Text("Seleccionar")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Ahora no")
+            }
+        },
+    )
 }
 
 @Composable

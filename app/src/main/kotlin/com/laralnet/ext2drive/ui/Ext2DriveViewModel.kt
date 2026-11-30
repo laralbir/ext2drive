@@ -3,6 +3,7 @@ package com.laralnet.ext2drive.ui
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.laralnet.ext2drive.BuildConfig
@@ -11,16 +12,20 @@ import com.laralnet.ext2drive.data.ThirdPartyLibrariesCatalog
 import com.laralnet.ext2drive.data.drive.AuthRequestOutcome
 import com.laralnet.ext2drive.data.preferences.UserSettings
 import com.laralnet.ext2drive.data.storage.DemoCardProfile
+import com.laralnet.ext2drive.data.storage.RemovableVolumeEvent
 import com.laralnet.ext2drive.data.update.ApkInstallLaunchResult
 import com.laralnet.ext2drive.data.update.UpdateCheckOutcome
 import com.laralnet.ext2drive.domain.AppEnvironment
 import com.laralnet.ext2drive.domain.ByteFormatter
+import com.laralnet.ext2drive.domain.DriveHttpException
+import com.laralnet.ext2drive.domain.ExternalVolumePromptPolicy
 import com.laralnet.ext2drive.domain.model.AppUpdateState
 import com.laralnet.ext2drive.domain.model.BackupMode
 import com.laralnet.ext2drive.domain.model.BackupState
 import com.laralnet.ext2drive.domain.model.CameraDetectionResult
 import com.laralnet.ext2drive.domain.model.CameraRule
 import com.laralnet.ext2drive.domain.model.ConflictResolution
+import com.laralnet.ext2drive.domain.model.DetectedRemovableVolume
 import com.laralnet.ext2drive.domain.model.DriveAccount
 import com.laralnet.ext2drive.domain.model.DriveFolder
 import com.laralnet.ext2drive.domain.model.EventLogEntry
@@ -29,6 +34,7 @@ import com.laralnet.ext2drive.domain.model.FileCategory
 import com.laralnet.ext2drive.domain.model.LogLevel
 import com.laralnet.ext2drive.domain.model.NetworkPolicy
 import com.laralnet.ext2drive.domain.model.ReleaseUpdateInfo
+import com.laralnet.ext2drive.domain.model.ScanProgress
 import com.laralnet.ext2drive.domain.model.StorageFileItem
 import com.laralnet.ext2drive.domain.model.ThirdPartyLibrary
 import com.laralnet.ext2drive.domain.model.UpdateCheckFrequency
@@ -36,6 +42,9 @@ import com.laralnet.ext2drive.service.BackupForegroundService
 import com.laralnet.ext2drive.service.BackupLaunchPayload
 import com.laralnet.ext2drive.ui.theme.FontScaleOption
 import com.laralnet.ext2drive.ui.theme.ThemeMode
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -66,6 +75,7 @@ enum class FileSyncBadge {
 sealed interface UiOneShotEvent {
     data class LaunchAuthIntent(val intentSender: android.content.IntentSender) : UiOneShotEvent
     data class LaunchSystemIntent(val intent: Intent) : UiOneShotEvent
+    data class LaunchSafPicker(val intent: Intent? = null) : UiOneShotEvent
     data class ShowMessage(val message: String) : UiOneShotEvent
 }
 
@@ -77,6 +87,8 @@ data class Ext2DriveUiState(
     val scannedItems: List<StorageFileItem> = emptyList(),
     val fileSyncBadges: Map<String, FileSyncBadge> = emptyMap(),
     val isScanningDevice: Boolean = false,
+    val scanProgress: ScanProgress? = null,
+    val pendingExternalVolumePrompt: DetectedRemovableVolume? = null,
     val detectedCamera: CameraDetectionResult = CameraDetectionResult.Unknown,
     val selectedRelativePaths: Set<String> = emptySet(),
     val explorerCurrentFolder: String = "",
@@ -89,6 +101,8 @@ data class Ext2DriveUiState(
     val networkSummary: String = "Wi-Fi conectado",
     val driveFolders: List<DriveFolder> = emptyList(),
     val isLoadingDriveFolders: Boolean = false,
+    val isCreatingDriveFolder: Boolean = false,
+    val driveFolderError: String? = null,
     val activeDemoProfile: DemoCardProfile? = null,
     val appEnvironment: AppEnvironment = AppEnvironment.PRODUCTION,
     val isDemoModeAllowed: Boolean = false,
@@ -135,12 +149,16 @@ class Ext2DriveViewModel(application: Application) : AndroidViewModel(applicatio
     val events: SharedFlow<UiOneShotEvent> = _events.asSharedFlow()
 
     private var didAutoCheckUpdatesThisSession = false
+    private val volumePromptPolicy = ExternalVolumePromptPolicy()
+    private var scanJob: Job? = null
+    private var usbProbeJob: Job? = null
 
     init {
         viewModelScope.launch {
             container.settingsRepository.settings.collect { settings ->
                 _uiState.update { it.copy(settings = settings) }
                 refreshDevicesAndScan()
+                checkMountedExternalVolumes()
                 if (!didAutoCheckUpdatesThisSession) {
                     didAutoCheckUpdatesThisSession = true
                     maybeAutoCheckForUpdates(settings)
@@ -165,6 +183,25 @@ class Ext2DriveViewModel(application: Application) : AndroidViewModel(applicatio
                 refreshDevicesAndScan()
             }
         }
+        viewModelScope.launch {
+            container.removableVolumeObserver.events.collect { event ->
+                when (event) {
+                    is RemovableVolumeEvent.VolumeMounted -> {
+                        checkMountedExternalVolumes()
+                        refreshDevicesAndScan()
+                    }
+                    is RemovableVolumeEvent.VolumeUnmounted,
+                    RemovableVolumeEvent.UsbDeviceDetached -> {
+                        usbProbeJob?.cancel()
+                        checkMountedExternalVolumes()
+                        refreshDevicesAndScan()
+                    }
+                    RemovableVolumeEvent.UsbDeviceAttached -> {
+                        scheduleUsbVolumeProbes()
+                    }
+                }
+            }
+        }
         loadCameraRules()
         refreshNetworkSummary()
     }
@@ -183,14 +220,36 @@ class Ext2DriveViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun refreshDevicesAndScan() {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isScanningDevice = true) }
+        scanJob?.cancel()
+        scanJob = viewModelScope.launch {
+            val activeLabel = _uiState.value.activeDevice?.label ?: "almacenamiento externo"
+            _uiState.update {
+                it.copy(
+                    isScanningDevice = true,
+                    scanProgress = ScanProgress(deviceLabel = activeLabel, percentage = 0),
+                )
+            }
             val devices = runCatching { container.storageRepository.getConnectedDevices() }.getOrDefault(emptyList())
             val currentId = _uiState.value.activeDevice?.id
             val active = devices.firstOrNull { it.id == currentId } ?: devices.firstOrNull()
             val rules = container.cameraRuleStore.getRules()
             val items = if (active != null) {
-                runCatching { container.storageRepository.scanFiles(active) }.getOrDefault(emptyList())
+                _uiState.update {
+                    it.copy(
+                        devices = devices,
+                        activeDevice = active,
+                        scanProgress = ScanProgress(deviceLabel = active.label, percentage = 0),
+                    )
+                }
+                try {
+                    container.storageRepository.scanFiles(active) { progress ->
+                        _uiState.update { it.copy(scanProgress = progress) }
+                    }
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (_: Throwable) {
+                    emptyList()
+                }
             } else {
                 emptyList()
             }
@@ -203,12 +262,80 @@ class Ext2DriveViewModel(application: Application) : AndroidViewModel(applicatio
                     scannedItems = items,
                     detectedCamera = detected,
                     isScanningDevice = false,
+                    scanProgress = null,
                     activeDemoProfile = container.simulatedStorageRepository.currentProfile(),
                     cameraRules = rules,
                 )
             }
             refreshSyncBadges()
         }
+    }
+
+    private fun scheduleUsbVolumeProbes() {
+        usbProbeJob?.cancel()
+        usbProbeJob = viewModelScope.launch {
+            val delays = listOf(0L, 1500L, 3500L)
+            for (waitMs in delays) {
+                if (waitMs > 0L) delay(waitMs)
+                val prompted = checkMountedExternalVolumesNow()
+                if (prompted != null) break
+            }
+        }
+    }
+
+    fun checkMountedExternalVolumes() {
+        viewModelScope.launch {
+            checkMountedExternalVolumesNow()
+        }
+    }
+
+    private suspend fun checkMountedExternalVolumesNow(): DetectedRemovableVolume? {
+        val savedDevices = runCatching { container.safStorageRepository.getConnectedDevices() }.getOrDefault(emptyList())
+        val mountedVolumes = runCatching {
+            container.safStorageRepository.getMountedRemovableVolumes(savedDevices)
+        }.getOrDefault(emptyList())
+
+        val bState = _uiState.value.backupState
+        val isBackupRunning = bState is BackupState.Scanning ||
+            bState is BackupState.Uploading ||
+            bState is BackupState.AwaitingConflictResolution ||
+            bState is BackupState.AwaitingUnknownOrigin
+
+        val candidate = volumePromptPolicy.evaluate(
+            mountedVolumes = mountedVolumes,
+            activeDeviceId = _uiState.value.activeDevice?.id,
+            isBackupRunning = isBackupRunning,
+        )
+
+        if (candidate != null && candidate.id != _uiState.value.pendingExternalVolumePrompt?.id) {
+            Log.i("Ext2DriveStorage", "Detected removable volume: ${candidate.label} (${candidate.id})")
+            appendInfoLog(
+                "Hardware USB/SD",
+                "Almacenamiento externo detectado: ${candidate.label}",
+                "Preguntando al usuario si desea seleccionarlo para análisis y backup.",
+            )
+        }
+        _uiState.update { it.copy(pendingExternalVolumePrompt = candidate) }
+        return candidate
+    }
+
+    fun acceptExternalVolumePrompt(volume: DetectedRemovableVolume) {
+        volumePromptPolicy.markSelected(volume.id)
+        _uiState.update { it.copy(pendingExternalVolumePrompt = null) }
+
+        val existingDevice = _uiState.value.devices.firstOrNull { it.id == volume.matchedAuthorizedDeviceId }
+        if (volume.isAlreadyAuthorized && existingDevice != null) {
+            selectActiveDevice(existingDevice)
+            return
+        }
+
+        val targetedIntent = container.safStorageRepository.createOpenDocumentTreeIntentForVolume(volume.id)
+        _events.tryEmit(UiOneShotEvent.LaunchSafPicker(targetedIntent))
+    }
+
+    fun dismissExternalVolumePrompt(volume: DetectedRemovableVolume) {
+        volumePromptPolicy.dismiss(volume.id)
+        _uiState.update { it.copy(pendingExternalVolumePrompt = null) }
     }
 
     private suspend fun refreshSyncBadges() {
@@ -240,15 +367,35 @@ class Ext2DriveViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun registerExternalTreeUri(uri: Uri) {
         viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isScanningDevice = true,
+                    scanProgress = ScanProgress(
+                        deviceLabel = "Carpeta seleccionada",
+                        percentage = 0,
+                        currentPath = "Abriendo acceso a la unidad...",
+                    ),
+                )
+            }
             val device = container.safStorageRepository.registerTreeUri(uri)
             if (device != null) {
-                _uiState.update { it.copy(activeDevice = device) }
+                _uiState.update {
+                    it.copy(
+                        activeDevice = device,
+                        scanProgress = ScanProgress(
+                            deviceLabel = device.label,
+                            percentage = 0,
+                            currentPath = "Iniciando análisis...",
+                        ),
+                    )
+                }
                 appendInfoLog("Almacenamiento", "Unidad conectada", "Acceso concedido a ${device.label}")
                 refreshDevicesAndScan()
                 if (_uiState.value.settings.backupMode == BackupMode.AUTOMATIC) {
                     startFullBackup()
                 }
             } else {
+                _uiState.update { it.copy(isScanningDevice = false, scanProgress = null) }
                 _events.tryEmit(UiOneShotEvent.ShowMessage("No se pudo abrir la carpeta seleccionada."))
             }
         }
@@ -486,9 +633,29 @@ class Ext2DriveViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun refreshDriveFolders() {
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoadingDriveFolders = true) }
-            val folders = runCatching { container.driveClient.listFolders("root") }.getOrDefault(emptyList())
-            _uiState.update { it.copy(driveFolders = folders, isLoadingDriveFolders = false) }
+            _uiState.update { it.copy(isLoadingDriveFolders = true, driveFolderError = null) }
+            runCatching { container.driveClient.listFolders("root") }
+                .onSuccess { folders ->
+                    Log.i("Ext2DriveDrive", "Listed ${folders.size} Drive root folders")
+                    _uiState.update {
+                        it.copy(
+                            driveFolders = folders,
+                            isLoadingDriveFolders = false,
+                            driveFolderError = null,
+                        )
+                    }
+                }
+                .onFailure { t ->
+                    val friendly = formatDriveFolderError(t)
+                    Log.w("Ext2DriveDrive", "Failed listing Drive folders: ${t.message}", t)
+                    appendWarningLog("Google Drive", "No se pudieron listar carpetas", friendly)
+                    _uiState.update {
+                        it.copy(
+                            isLoadingDriveFolders = false,
+                            driveFolderError = friendly,
+                        )
+                    }
+                }
         }
     }
 
@@ -499,17 +666,51 @@ class Ext2DriveViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    fun createAndSelectDriveFolder(name: String) {
+    fun createAndSelectDriveFolder(name: String, onSuccess: () -> Unit = {}) {
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return
         viewModelScope.launch {
+            _uiState.update { it.copy(isCreatingDriveFolder = true, driveFolderError = null) }
             runCatching {
                 val created = container.driveClient.ensureFolderPath("root", trimmed)
                 container.settingsRepository.updateRootFolder(created.id, created.name)
-                refreshDriveFolders()
+                val latestList = runCatching { container.driveClient.listFolders("root") }.getOrDefault(emptyList())
+                val merged = (listOf(created) + latestList).distinctBy { it.id }
+                created to merged
+            }.onSuccess { (created, merged) ->
+                Log.i("Ext2DriveDrive", "Created and selected Drive folder '${created.name}' (${created.id})")
+                appendInfoLog("Google Drive", "Carpeta creada en Drive", "${created.name} (${created.id})")
+                _uiState.update {
+                    it.copy(
+                        isCreatingDriveFolder = false,
+                        driveFolders = merged,
+                        driveFolderError = null,
+                    )
+                }
+                _events.tryEmit(UiOneShotEvent.ShowMessage("Carpeta \"${created.name}\" creada y seleccionada en Drive."))
+                onSuccess()
             }.onFailure { t ->
-                _events.tryEmit(UiOneShotEvent.ShowMessage("No se pudo crear la carpeta: ${t.message}"))
+                val friendly = formatDriveFolderError(t)
+                Log.w("Ext2DriveDrive", "Failed creating Drive folder '$trimmed': ${t.message}", t)
+                appendWarningLog("Google Drive", "Error creando carpeta '$trimmed'", friendly)
+                _uiState.update {
+                    it.copy(
+                        isCreatingDriveFolder = false,
+                        driveFolderError = friendly,
+                    )
+                }
             }
+        }
+    }
+
+    private fun formatDriveFolderError(t: Throwable): String {
+        return when (t) {
+            is DriveHttpException -> when (t.statusCode) {
+                401 -> "Tu sesión de Google Drive ha caducado o no tiene token activo (HTTP 401). Pulsa «Elegir cuenta Google» para renovarla."
+                403 -> "Google Drive rechazó la operación (HTTP 403): ${t.responseBody.take(180)}"
+                else -> "Error HTTP ${t.statusCode} de Google Drive: ${t.responseBody.take(160)}"
+            }
+            else -> t.localizedMessage ?: "No se pudo comunicar con Google Drive."
         }
     }
 

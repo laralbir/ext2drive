@@ -15,6 +15,7 @@ import com.laralnet.ext2drive.domain.model.FileQueueStatus
 import com.laralnet.ext2drive.domain.model.FileTransferProgress
 import com.laralnet.ext2drive.domain.model.LogLevel
 import com.laralnet.ext2drive.domain.model.PlannedAction
+import com.laralnet.ext2drive.domain.model.ScanProgress
 import com.laralnet.ext2drive.domain.model.StorageFileItem
 import com.laralnet.ext2drive.domain.model.UploadedFileRecord
 import com.laralnet.ext2drive.domain.port.CameraRuleStore
@@ -108,10 +109,12 @@ class BackupEngine(
                 return
             }
 
-            _state.value = BackupState.Scanning(device.label)
+            _state.value = BackupState.Scanning(device.label, ScanProgress(deviceLabel = device.label, percentage = 0))
             logInfo("Backup", "Escaneando ${device.label}", "Política de red: ${config.networkPolicy.label}")
 
-            val allItems = storageRepository.scanFiles(device)
+            val allItems = storageRepository.scanFiles(device) { scanProgress ->
+                _state.value = BackupState.Scanning(device.label, scanProgress)
+            }
             val rules = cameraRuleStore.getRules()
             val originFolder = resolveOriginFolder(device, allItems, rules, config)
                 ?: run {

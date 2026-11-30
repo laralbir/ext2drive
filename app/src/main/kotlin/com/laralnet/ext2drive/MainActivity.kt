@@ -1,6 +1,7 @@
 package com.laralnet.ext2drive
 
 import android.Manifest
+import android.app.Activity
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -30,6 +31,17 @@ class MainActivity : ComponentActivity() {
     ) { uri ->
         if (uri != null) {
             viewModel.registerExternalTreeUri(uri)
+        }
+    }
+
+    private val targetedSafPickerLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val uri = result.data?.data
+            if (uri != null) {
+                viewModel.registerExternalTreeUri(uri)
+            }
         }
     }
 
@@ -64,6 +76,18 @@ class MainActivity : ComponentActivity() {
                         is UiOneShotEvent.LaunchSystemIntent -> {
                             startActivity(event.intent)
                         }
+                        is UiOneShotEvent.LaunchSafPicker -> {
+                            val targetIntent = event.intent
+                            if (targetIntent != null) {
+                                runCatching {
+                                    targetedSafPickerLauncher.launch(targetIntent)
+                                }.onFailure {
+                                    safPickerLauncher.launch(null)
+                                }
+                            } else {
+                                safPickerLauncher.launch(null)
+                            }
+                        }
                         is UiOneShotEvent.ShowMessage -> {
                             snackbarHostState.showSnackbar(event.message)
                         }
@@ -78,6 +102,11 @@ class MainActivity : ComponentActivity() {
                 onOpenSafPicker = { safPickerLauncher.launch(null) },
             )
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        viewModel.checkMountedExternalVolumes()
     }
 
     private fun requestNotificationPermissionIfNeeded() {

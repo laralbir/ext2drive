@@ -117,4 +117,90 @@ class GoogleDriveRestClientTest {
         assertTrue(thrown is DriveHttpException)
         assertEquals(401, (thrown as DriveHttpException).statusCode)
     }
+
+    @Test
+    fun `ensureFolderPath creates missing root folder with explicit folder mimeType`() = runTest {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("""{"files":[]}"""),
+        )
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("""{"id":"folder_new_1","name":"Ext2Drive Backups","parents":["root"]}"""),
+        )
+
+        val folder = client.ensureFolderPath("root", "Ext2Drive Backups")
+
+        val findReq = server.takeRequest()
+        val createReq = server.takeRequest()
+        val createBody = createReq.body.readUtf8()
+
+        assertEquals("GET", findReq.method)
+        assertEquals("POST", createReq.method)
+        assertTrue("Expected folder mimeType in JSON payload, got: $createBody", createBody.contains("\"mimeType\":\"application/vnd.google-apps.folder\""))
+        assertTrue(createBody.contains("\"name\":\"Ext2Drive Backups\""))
+        assertTrue(createBody.contains("\"parents\":[\"root\"]"))
+        assertEquals("folder_new_1", folder.id)
+        assertEquals("Ext2Drive Backups", folder.name)
+    }
+
+    @Test
+    fun `ensureFolderPath creates nested path segments with folder mimeType`() = runTest {
+        // First segment check -> missing, create -> f_base
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"files":[]}"""))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"id":"f_base","name":"Backups","parents":["root"]}"""))
+        // Second segment check -> missing, create -> f_cam
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"files":[]}"""))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"id":"f_cam","name":"nikon_z50ii","parents":["f_base"]}"""))
+
+        val folder = client.ensureFolderPath("root", "Backups/nikon_z50ii")
+
+        server.takeRequest() // find Backups
+        val createBaseBody = server.takeRequest().body.readUtf8()
+        server.takeRequest() // find nikon_z50ii
+        val createCamBody = server.takeRequest().body.readUtf8()
+
+        assertTrue(createBaseBody.contains("\"mimeType\":\"application/vnd.google-apps.folder\""))
+        assertTrue(createCamBody.contains("\"mimeType\":\"application/vnd.google-apps.folder\""))
+        assertTrue(createCamBody.contains("\"parents\":[\"f_base\"]"))
+        assertEquals("f_cam", folder.id)
+        assertEquals("nikon_z50ii", folder.name)
+    }
+
+    @Test
+    fun `retries once with refreshed token when server returns 401`() = runTest {
+        var currentToken = "expired_token"
+        val refreshingClient = GoogleDriveRestClient(
+            httpClient = OkHttpClient(),
+            tokenProvider = { currentToken },
+            refreshTokenProvider = {
+                currentToken = "fresh_token_123"
+                currentToken
+            },
+            apiBaseUrl = server.url("/drive/v3").toString().trimEnd('/'),
+            uploadBaseUrl = server.url("/upload/drive/v3").toString().trimEnd('/'),
+        )
+
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(401)
+                .setBody("""{"error":{"code":401,"message":"Invalid Credentials"}}"""),
+        )
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("""{"files":[{"id":"f1","name":"Mi Carpeta","parents":["root"]}]}"""),
+        )
+
+        val folders = refreshingClient.listFolders("root")
+        val firstReq = server.takeRequest()
+        val retryReq = server.takeRequest()
+
+        assertEquals("Bearer expired_token", firstReq.getHeader("Authorization"))
+        assertEquals("Bearer fresh_token_123", retryReq.getHeader("Authorization"))
+        assertEquals(1, folders.size)
+        assertEquals("Mi Carpeta", folders.first().name)
+    }
 }
