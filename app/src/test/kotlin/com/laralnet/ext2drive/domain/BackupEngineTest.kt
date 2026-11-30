@@ -353,6 +353,50 @@ class BackupEngineTest {
         assertTrue(drive.uploadedNames.size < 6)
     }
 
+    @Test
+    fun `skipping conflicted files updates filesToUpload and totalBytes`() = runTest {
+        val items = listOf(
+            StorageFileItem("d", "100GOPRO", "DCIM/100GOPRO", "DCIM", true, 0L, 1000L),
+            StorageFileItem("1", "GX010001.MP4", "DCIM/100GOPRO/GX010001.MP4", "DCIM/100GOPRO", false, 2000L, 9000L),
+            StorageFileItem("2", "GX010002.MP4", "DCIM/100GOPRO/GX010002.MP4", "DCIM/100GOPRO", false, 3000L, 9000L),
+            StorageFileItem("3", "GX010003.MP4", "DCIM/100GOPRO/GX010003.MP4", "DCIM/100GOPRO", false, 1500L, 9000L),
+        )
+        val drive = FakeDriveClient(
+            existingFiles = mutableMapOf(
+                "folder_gopro" to mutableListOf(
+                    DriveFileMetadata("remote_1", "GX010001.MP4", "folder_gopro", 1000L, null, 1000L),
+                    DriveFileMetadata("remote_2", "GX010002.MP4", "folder_gopro", 1000L, null, 1000L),
+                ),
+            ),
+        )
+        val engine = createEngine(FakeStorageRepo(sampleDevice, items), drive)
+
+        val job = launch {
+            engine.startBackup(
+                sampleDevice,
+                defaultConfig.copy(maxConcurrentUploads = 1),
+            )
+        }
+        engine.state.first { it is BackupState.AwaitingConflictResolution }
+        engine.submitConflictResolution(
+            ConflictResolution(ConflictAction.SKIP, ConflictSessionPolicy.SKIP_ALL),
+        )
+        job.join()
+
+        val finalState = engine.state.value
+        assertTrue(finalState is BackupState.Completed)
+        val p = (finalState as BackupState.Completed).progress
+        assertEquals(3, p.totalFiles)
+        assertEquals(2, p.skippedFiles)
+        assertEquals(1, p.completedFiles)
+        assertEquals(1, p.filesToUpload)
+        assertEquals(0, p.remainingFilesToUpload)
+        assertEquals(1500L, p.totalBytes)
+        assertEquals(1500L, p.uploadedBytes)
+        assertEquals(100, p.percentage)
+        assertEquals(listOf("GX010003.MP4"), drive.uploadedNames)
+    }
+
     private fun createEngine(
         storage: ExternalStorageRepository,
         drive: DriveClient,
